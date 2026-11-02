@@ -34,7 +34,7 @@ def test_every_operation_has_an_id_a_one_line_docstring_and_no_optional_inputs()
                 body["content"]["application/json"]["schema"]
             )
             assert properties == required, (path, method)
-    assert seen == 24
+    assert seen == 25
 
 
 def test_nothing_in_the_product_opens_the_answer_key():

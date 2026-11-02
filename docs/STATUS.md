@@ -9,13 +9,13 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`).
   - A failed claim goes back to waiting; a second failure makes it `needs_handler`. A claim that already has a decision is never reset.
   - Runs, to-do lists and the agent's instructions (`backend/instructions/run.md`, `claim.md`). The wording and the manual are served by section.
   - Creating a run recovers claims left in progress; a server restart marks running runs failed and recovers open claims.
-- `agent/`: the run agent (`runner.py`) works the queue through four tools: list claims, update the to-do list, work a claim and finish the run. `work_claim` enforces the cap, runs a fresh claim agent (`claim.py`) and returns one line. `finish_run` refuses while waiting claims remain inside the cap. The claim agent reads the wording and the manual by section, records a decision and pays when allowed. Every tool call is logged on the claim as a step. Retries, call limits and the stub model are in `harness.py` and `stub.py`.
+- `agent/`: the run agent (`runner.py`) works the queue through four tools: list the waiting claims, update the to-do list, work a claim and finish the run. `work_claim` enforces the cap, runs a fresh claim agent (`claim.py`) and returns one line. `finish_run` refuses while waiting claims remain inside the cap. The claim agent reads the wording and the manual by section, records a decision and pays when allowed. Every tool call is logged on the claim as a step. Retries, call limits and the stub model are in `harness.py` and `stub.py`.
 - `dashboard/`: the queue with state counts, the run panel with the to-do list and summary, each claim in full with its steps and the sections read, sign-off and payment, and the read-only instructions.
 - `e2e/`: Playwright tests of the queue, a claim, the instructions, a capped run, sign-off and a single-claim run.
 
 ## API
 
-`GET /api/claims`, `/api/claims/{id}`, `/api/policies/{id}`, `/api/plans/{plan}`, `/api/customers/{id}`, `/api/handlers`, `/api/policy-wording[/{n}]`, `/api/claims-manual[/{n}]`, `/api/instructions`, `/api/runs/latest`. Writes: `POST /api/claims/{id}/start`, `/steps`, `/decision`, `/fail`, `/sign-off`, `/payment`, `/run`; `POST /api/runs`, `POST /api/runs/{id}/start`, `PUT /api/runs/{id}/todos`, `POST /api/runs/{id}/finish`. See `/docs` on the running backend.
+`GET /api/claims`, `/api/claims/waiting`, `/api/claims/{id}`, `/api/policies/{id}`, `/api/plans/{plan}`, `/api/customers/{id}`, `/api/handlers`, `/api/policy-wording[/{n}]`, `/api/claims-manual[/{n}]`, `/api/instructions`, `/api/runs/latest`. Writes: `POST /api/claims/{id}/start`, `/steps`, `/decision`, `/fail`, `/sign-off`, `/payment`, `/run`; `POST /api/runs`, `POST /api/runs/{id}/start`, `PUT /api/runs/{id}/todos`, `POST /api/runs/{id}/finish`. See `/docs` on the running backend.
 
 ## How to run it
 

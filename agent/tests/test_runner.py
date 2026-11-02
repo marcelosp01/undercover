@@ -79,7 +79,7 @@ def test_a_failed_claim_does_not_stop_the_run(backend):
 
 def test_a_failed_claim_is_tried_again_and_succeeds(backend):
     script = (
-        call_tool("list_claims"),
+        call_tool("list_waiting_claims"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("finish_run", summary="Done."),
@@ -94,7 +94,7 @@ def test_a_failed_claim_is_tried_again_and_succeeds(backend):
 
 def test_a_claim_that_fails_twice_is_left_for_a_handler(backend):
     script = (
-        call_tool("list_claims"),
+        call_tool("list_waiting_claims"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("work_claim", claim_id="CLM-1001"),
@@ -109,7 +109,7 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(backend):
 
 def test_a_claim_that_fails_after_deciding_is_never_decided_or_paid_twice(backend):
     script = (
-        call_tool("list_claims"),
+        call_tool("list_waiting_claims"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("work_claim", claim_id="CLM-1001"),
         call_tool("finish_run", summary="Done."),
@@ -148,7 +148,7 @@ def test_finish_run_refuses_while_waiting_claims_remain_inside_the_cap(backend):
 def test_a_run_that_ends_without_a_summary_is_incomplete_with_the_missed_claims(
     backend,
 ):
-    run_queue(new_run(backend, 5), 5, Flaky(queue=(call_tool("list_claims"),)))
+    run_queue(new_run(backend, 5), 5, Flaky(queue=(call_tool("list_waiting_claims"),)))
     run = latest(backend)
     assert run["status"] == "incomplete"
     assert len(run["missed"]) == 25

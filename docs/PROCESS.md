@@ -16,6 +16,7 @@ When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.
 
 - Split the work into phases, usually 5 or 6, each building on the last.
 - Give each phase detailed success criteria that you can verify yourself: tests that pass, commands and their output, API calls and their responses, and pages you check in the browser with the Playwright MCP server. Write each one as a checkbox.
+- Set out the module layout and check it against `docs/CODE_STANDARDS.md`, and name any earlier shortcut the work builds on that should be fixed first.
 - Then stop and wait until you are asked to implement the plan.
 
 ## Implementing
@@ -24,10 +25,11 @@ When asked to implement the plan, as in "Please implement the plan for the pilot
 
 1. Build it, with tests.
 2. Check every success criterion and fix whatever fails.
-3. Tick off its criteria in `docs/PLAN.md` and update `docs/STATUS.md`.
-4. Commit. The pre-commit hook runs the checks; if it fails, fix the problem and commit again.
+3. Review the phase's diff against `docs/CODE_STANDARDS.md`: addresses, one client per service, the layers, the framework's own mechanisms. Fix what the review finds.
+4. Tick off its criteria in `docs/PLAN.md` and update `docs/STATUS.md`.
+5. Commit. The pre-commit hook runs the checks; if it fails, fix the problem and commit again.
 
-When the last phase is done, run `npm run check` and report the results.
+When the last phase is done, review the whole build against the standards, run `npm run check` and report the results.
 
 ## Rules
 
@@ -36,6 +38,7 @@ When the last phase is done, run `npm run check` and report the results.
 - Run `npm run check` before you hand work over.
 - Never use `git commit --no-verify`.
 - Never lower a threshold, turn off a rule or exclude a file to get a green run. If a rule looks wrong, stop and ask.
+- Check a change to an agent's instructions with a live run: reseed, cap the run at five claims and compare the decisions.
 - Keep `docs/STATUS.md` up to date.
 - Never push.
 - Don't open `data/evals/` unless you're asked to.

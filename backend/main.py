@@ -184,9 +184,8 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/claims", operation_id="list_claims")
-def list_claims() -> list[dict[str, Any]]:
-    """List every claim with its state."""
+def summaries(where: str = "") -> list[dict[str, Any]]:
+    """Return the claim summaries, in order, for the claims that match where."""
     with closing(connect()) as connection:
         names = {
             row["customer_id"]: json.loads(row["data"])["name"]
@@ -195,7 +194,20 @@ def list_claims() -> list[dict[str, Any]]:
         rows = connection.execute(
             f"SELECT {CLAIM_COLUMNS} FROM claims ORDER BY claim_id"  # noqa: S608
         ).fetchall()
-    return [claim_summary(row, names) for row in rows]
+    claims = [claim_summary(row, names) for row in rows]
+    return [claim for claim in claims if not where or claim["state"] == where]
+
+
+@app.get("/api/claims", operation_id="list_claims")
+def list_claims() -> list[dict[str, Any]]:
+    """List every claim with its state."""
+    return summaries()
+
+
+@app.get("/api/claims/waiting", operation_id="list_waiting_claims")
+def list_waiting_claims() -> list[dict[str, Any]]:
+    """List the claims waiting in the queue."""
+    return summaries("waiting")
 
 
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
@@ -455,7 +467,7 @@ def launch_claim(claim_id: str) -> None:
     """Run the agent on one claim."""
     from agent.main import run  # noqa: PLC0415
 
-    run(claim_id, f"claim-{claim_id}")
+    run(claim_id)
 
 
 @app.post("/api/runs/{run_id}/start", operation_id="start_run")

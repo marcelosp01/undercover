@@ -35,6 +35,14 @@ def test_list_claims_all_waiting(client):
     assert claims[0]["customer_name"] == "Maya Patel"
 
 
+def test_list_waiting_claims_leaves_out_the_rest(client):
+    assert len(client.get("/api/claims/waiting").json()) == 25
+    client.post("/api/claims/CLM-1001/start")
+    waiting = client.get("/api/claims/waiting").json()
+    assert "CLM-1001" not in [c["claim_id"] for c in waiting]
+    assert len(waiting) == 24
+
+
 def test_get_claim(client):
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["story"].startswith("My flight home from Rome")

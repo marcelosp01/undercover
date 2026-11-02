@@ -18,7 +18,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.claim_id:
-        print(run(args.claim_id, f"claim-{args.claim_id}"))
+        print(run(args.claim_id))
         return
     cap = args.max_claims or len(call("GET", "/api/claims"))
     created = call("POST", "/api/runs", {"cap": cap})

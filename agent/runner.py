@@ -33,8 +33,7 @@ class QueueRun:
 
     def waiting(self) -> list[str]:
         """Return the ids of the claims waiting in the queue."""
-        claims = call("GET", "/api/claims")
-        return [claim["claim_id"] for claim in claims if claim["state"] == "waiting"]
+        return [claim["claim_id"] for claim in call("GET", "/api/claims/waiting")]
 
     def missed(self) -> list[str]:
         """Return the waiting claims the run could still have worked within its cap."""
@@ -46,10 +45,10 @@ class QueueRun:
         call("POST", f"/api/runs/{self.run_id}/finish", body)
         self.finished = True
 
-    def list_claims(self) -> list[dict[str, Any]]:
-        """List every claim with its state. The waiting ones are the queue."""
-        claims = call("GET", "/api/claims")
-        keep = ("claim_id", "claim_type", "amount_claimed", "summary", "state")
+    def list_waiting_claims(self) -> list[dict[str, Any]]:
+        """List the claims waiting in the queue."""
+        claims = call("GET", "/api/claims/waiting")
+        keep = ("claim_id", "claim_type", "amount_claimed", "summary")
         return [{key: claim[key] for key in keep} for claim in claims]
 
     def update_todos(self, items: list[Todo]) -> str:
@@ -67,7 +66,7 @@ class QueueRun:
         self.worked.add(claim_id)
         failure = ""
         try:
-            run(claim_id, f"claim-{claim_id}-{claim['attempts'] + 1}", self.llm)
+            run(claim_id, self.llm)
         except Exception as error:
             failure = f"{type(error).__name__}: {error}"[:200]
         return self.report(claim_id, failure)
@@ -101,7 +100,7 @@ class QueueRun:
         return [
             api_tool(function)
             for function in (
-                self.list_claims,
+                self.list_waiting_claims,
                 self.update_todos,
                 self.work_claim,
                 self.finish_run,
@@ -130,10 +129,7 @@ def run_queue(run_id: int, cap: int, llm: BaseChatModel | None = None) -> None:
                     }
                 ]
             },
-            config={
-                "configurable": {"thread_id": f"run-{run_id}"},
-                "recursion_limit": limit * 2 + 10,
-            },
+            config={"recursion_limit": limit * 2 + 10},
         )
     except Exception as error:
         state.finish(f"The run stopped early: {error}"[:300], "failed", state.missed())

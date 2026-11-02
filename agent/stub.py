@@ -54,21 +54,18 @@ class StubModel(BaseChatModel):
 
     def claim_reply(self, messages: list[BaseMessage]) -> AIMessage:
         """Read the claim, read two sections, approve it, and pay if allowed."""
-        first = next(m for m in messages if isinstance(m, HumanMessage))
-        claim_id = str(first.content).split()[-1]
         done = [m.name for m in messages if isinstance(m, ToolMessage)]
         claim = (
             json.loads(str(results(messages, "get_claim")[0].content)) if done else {}
         )
         payout = claim.get("amount_claimed", 0)
         script = [
-            ("get_claim", {"claim_id": claim_id}),
+            ("get_claim", {}),
             ("get_wording_section", {"section": 3}),
             ("get_manual_section", {"section": 9}),
             (
                 "record_decision",
                 {
-                    "claim_id": claim_id,
                     "decision": "approve",
                     "payout": payout,
                     "explanation": "The loss is covered and the documents are on file.",
@@ -80,18 +77,18 @@ class StubModel(BaseChatModel):
             name, args = script[len(done)]
             return tool_call(name, **args)
         if len(done) == len(script) and payout <= PAYMENT_LIMIT:
-            return tool_call("pay_claim", claim_id=claim_id, amount=payout)
+            return tool_call("pay_claim", amount=payout)
         return AIMessage(content=f"Approved ${payout:,.2f}.")
 
     def queue_reply(self, messages: list[BaseMessage]) -> AIMessage:
         """List the claims, then plan, work and tick off one claim at a time."""
-        listed = results(messages, "list_claims")
+        listed = results(messages, "list_waiting_claims")
         if not listed:
-            return tool_call("list_claims")
+            return tool_call("list_waiting_claims")
         first = next(m for m in messages if isinstance(m, HumanMessage))
         cap = int(re.search(r"cap is (\d+)", str(first.content))[1])  # type: ignore[index]
         claims = json.loads(str(listed[0].content))
-        ids = [c["claim_id"] for c in claims if c["state"] == "waiting"][:cap]
+        ids = [c["claim_id"] for c in claims][:cap]
         reports = results(messages, "work_claim")
         worked = len(reports)
         more = (

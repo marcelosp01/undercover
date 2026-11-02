@@ -6,12 +6,12 @@ from langchain_core.language_models import BaseChatModel
 from agent.api import call
 from agent.harness import StepLog, middleware
 from agent.models import default_llm
-from agent.tools import CLAIM_TOOLS
+from agent.tools import CLAIM_TOOLS, ClaimContext
 
 CALL_LIMIT = 30
 
 
-def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
+def run(claim_id: str, llm: BaseChatModel | None = None) -> str:
     """Work one claim and return the agent's final reply.
 
     A claim that fails before it has a decision goes back in the queue, or to a
@@ -22,14 +22,15 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
         llm or default_llm(),
         tools=CLAIM_TOOLS,
         system_prompt=instructions,
+        context_schema=ClaimContext,
         middleware=middleware(CALL_LIMIT),
     )
     call("POST", f"/api/claims/{claim_id}/start")
     try:
         result = agent.invoke(
             {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
+            context=ClaimContext(claim_id),
             config={
-                "configurable": {"thread_id": thread_id},
                 "callbacks": [StepLog(claim_id)],
                 "recursion_limit": CALL_LIMIT * 2 + 10,
             },

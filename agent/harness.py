@@ -37,7 +37,7 @@ def middleware(call_limit: int) -> list[AgentMiddleware[Any, Any]]:
 def describe(tool: str, args: dict[str, Any]) -> tuple[str, str] | None:
     """Say in a few words what a tool call does, as a (kind, text) pair."""
     texts = {
-        "get_claim": ("action", f"Read the claim {args.get('claim_id')}"),
+        "get_claim": ("action", "Read the claim"),
         "get_policy": ("action", f"Read the policy {args.get('policy_id')}"),
         "get_plan": ("action", f"Read the {args.get('plan')} plan"),
         "get_customer": ("action", "Read the customer's claim history"),

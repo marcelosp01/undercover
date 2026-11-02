@@ -1,15 +1,24 @@
 """The claim agent's tools, each a thin call to one backend operation."""
 
+from dataclasses import dataclass
 from typing import Any, Literal
 
+from langchain.tools import ToolRuntime
 from langchain_core.tools import StructuredTool
 
 from agent.api import api_tool, call
 
 
-def get_claim(claim_id: str) -> dict[str, Any]:
-    """Get a claim: the story, the items claimed and every document."""
-    claim = call("GET", f"/api/claims/{claim_id}")
+@dataclass
+class ClaimContext:
+    """What a claim agent works on: the claim is fixed, not chosen by the model."""
+
+    claim_id: str
+
+
+def get_claim(runtime: ToolRuntime[ClaimContext]) -> dict[str, Any]:
+    """Get the claim: the story, the items claimed and every document."""
+    claim = call("GET", f"/api/claims/{runtime.context.claim_id}")
     return {key: claim[key] for key in claim if key != "steps"}
 
 
@@ -49,7 +58,7 @@ def get_manual_section(section: int) -> dict[str, Any]:
 
 
 def record_decision(
-    claim_id: str,
+    runtime: ToolRuntime[ClaimContext],
     decision: Literal["approve", "decline", "refer"],
     payout: float,
     explanation: str,
@@ -62,11 +71,12 @@ def record_decision(
         "explanation": explanation,
         "policy_section": policy_section,
     }
-    return call("POST", f"/api/claims/{claim_id}/decision", body)
+    return call("POST", f"/api/claims/{runtime.context.claim_id}/decision", body)
 
 
-def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
+def pay_claim(runtime: ToolRuntime[ClaimContext], amount: float) -> dict[str, Any]:
     """Pay the approved payout. Refused over $1,000 until a handler signs off."""
+    claim_id = runtime.context.claim_id
     return call("POST", f"/api/claims/{claim_id}/payment", {"amount": amount})
 
 

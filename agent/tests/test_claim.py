@@ -12,9 +12,8 @@ def get(backend, claim_id):
     return backend.get(f"/api/claims/{claim_id}").json()
 
 
-def decision_args(claim_id, decision, payout):
+def decision_args(decision, payout):
     return {
-        "claim_id": claim_id,
         "decision": decision,
         "payout": payout,
         "explanation": "Because.",
@@ -38,7 +37,7 @@ def scripted(*replies):
 
 
 def test_a_small_claim_is_approved_paid_and_logged(backend):
-    assert claim.run("CLM-1001", "t-1", StubModel()) == "Approved $420.00."
+    assert claim.run("CLM-1001", StubModel()) == "Approved $420.00."
     done = get(backend, "CLM-1001")
     assert done["state"] == "decided"
     assert done["paid_amount"] == 420
@@ -56,11 +55,11 @@ def test_an_over_limit_payment_is_refused_and_the_claim_awaits_sign_off(backend)
     )
     cid = big["claim_id"]
     llm = scripted(
-        tool_call("record_decision", **decision_args(cid, "approve", 1250)),
-        tool_call("pay_claim", claim_id=cid, amount=1250),
+        tool_call("record_decision", **decision_args("approve", 1250)),
+        tool_call("pay_claim", amount=1250),
         AIMessage(content="Approved, waiting for sign-off."),
     )
-    claim.run(cid, "t-2", llm)
+    claim.run(cid, llm)
     final = get(backend, cid)
     assert final["state"] == "awaiting_sign_off"
     assert final["paid_amount"] is None
@@ -73,14 +72,22 @@ def test_an_over_limit_payment_is_refused_and_the_claim_awaits_sign_off(backend)
 @pytest.mark.parametrize("decision", ["decline", "refer"])
 def test_a_decline_or_referral_records_no_payment(backend, decision):
     llm = scripted(
-        tool_call("record_decision", **decision_args("CLM-1001", decision, 0)),
+        tool_call("record_decision", **decision_args(decision, 0)),
         AIMessage(content=f"{decision}."),
     )
-    claim.run("CLM-1001", "t-3", llm)
+    claim.run("CLM-1001", llm)
     final = get(backend, "CLM-1001")
     assert final["decision"]["decision"] == decision
     assert final["paid_amount"] is None
     assert final["state"] == "decided"
+
+
+def test_a_claim_agent_can_only_act_on_its_own_claim(backend):
+    other = {**decision_args("approve", 100), "claim_id": "CLM-1002"}
+    llm = scripted(tool_call("record_decision", **other), AIMessage(content="Done."))
+    claim.run("CLM-1001", llm)
+    assert get(backend, "CLM-1001")["decision"]["payout"] == 100
+    assert get(backend, "CLM-1002")["decision"] is None
 
 
 def test_the_claim_agent_uses_the_instructions_from_the_backend(backend, monkeypatch):
@@ -92,13 +99,13 @@ def test_the_claim_agent_uses_the_instructions_from_the_backend(backend, monkeyp
         return real(*args, **kwargs)
 
     monkeypatch.setattr(claim, "create_agent", spy)
-    claim.run("CLM-1001", "t-4", StubModel())
+    claim.run("CLM-1001", StubModel())
     assert prompts == [backend.get("/api/instructions").json()["claim"]]
 
 
 def test_ending_without_a_decision_counts_as_a_failure(backend):
     with pytest.raises(RuntimeError, match="without recording a decision"):
-        claim.run("CLM-1001", "t-5", scripted(AIMessage(content="I give up.")))
+        claim.run("CLM-1001", scripted(AIMessage(content="I give up.")))
     failed = get(backend, "CLM-1001")
     assert failed["state"] == "waiting"
     assert failed["attempts"] == 1
@@ -107,7 +114,7 @@ def test_ending_without_a_decision_counts_as_a_failure(backend):
 
 def test_a_timeout_is_retried_and_is_not_a_failed_claim(backend):
     llm = Flaky(failures={"CLM-1001": 1})
-    claim.run("CLM-1001", "t-6", llm)
+    claim.run("CLM-1001", llm)
     assert get(backend, "CLM-1001")["attempts"] == 0
     assert get(backend, "CLM-1001")["state"] == "decided"
 
@@ -115,14 +122,14 @@ def test_a_timeout_is_retried_and_is_not_a_failed_claim(backend):
 def test_persistent_errors_fail_the_claim_and_raise(backend):
     llm = Flaky(failures={"CLM-1001": 99})
     with pytest.raises(TimeoutError):
-        claim.run("CLM-1001", "t-7", llm)
+        claim.run("CLM-1001", llm)
     assert get(backend, "CLM-1001")["state"] == "waiting"
 
 
 def test_a_claim_that_is_not_waiting_is_not_touched(backend):
-    claim.run("CLM-1001", "t-8", StubModel())
+    claim.run("CLM-1001", StubModel())
     with pytest.raises(Exception, match="409"):
-        claim.run("CLM-1001", "t-9", StubModel())
+        claim.run("CLM-1001", StubModel())
     assert get(backend, "CLM-1001")["attempts"] == 0
     assert get(backend, "CLM-1001")["decision"]["payout"] == 420
 

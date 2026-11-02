@@ -78,4 +78,4 @@ def test_launchers_call_the_agent(monkeypatch):
     monkeypatch.setattr("agent.main.run", lambda *args: calls.append(args))
     main.launch_queue(1, 5)
     main.launch_claim("CLM-1001")
-    assert calls == [(1, 5), ("CLM-1001", "claim-CLM-1001")]
+    assert calls == [(1, 5), ("CLM-1001",)]
