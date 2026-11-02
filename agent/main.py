@@ -1,56 +1,31 @@
-"""The UnderCover Agent."""
+"""The UnderCover Agent: uv run -m agent.main [CLAIM_ID] [--max-claims N]."""
 
-import os
+import argparse
 
-import httpx
-from dotenv import load_dotenv
-from langchain.agents import create_agent
-from langchain_core.language_models import BaseChatModel
-from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
+from agent.api import call
+from agent.claim import run
+from agent.runner import run_queue
 
-load_dotenv(override=True)
-
-BACKEND_URL = "http://localhost:8000"
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
-SYSTEM_PROMPT = """You are the UnderCover Agent.
-Check that the backend is running, then say hello."""
+__all__ = ["main", "run", "run_queue"]
 
 
-def backend() -> httpx.Client:
-    """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=10)
-
-
-@tool
-def check_backend() -> str:
-    """Check whether the UnderCover backend is running."""
-    with backend() as client:
-        response = client.get("/api/health")
-    response.raise_for_status()
-    return response.json()["status"]
-
-
-def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
-    name = os.getenv("MODEL_NAME")
-    return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
-        base_url=OPENROUTER_BASE_URL,
-        api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+def main(argv: list[str] | None = None) -> None:
+    """Work one named claim, or the queue up to a cap on the number of claims."""
+    parser = argparse.ArgumentParser(description="Run the UnderCover Agent.")
+    parser.add_argument("claim_id", nargs="?", help="work this one claim only")
+    parser.add_argument(
+        "--max-claims", type=int, help="work at most this many claims (default: all)"
     )
+    args = parser.parse_args(argv)
+    if args.claim_id:
+        print(run(args.claim_id, f"claim-{args.claim_id}"))
+        return
+    cap = args.max_claims or len(call("GET", "/api/claims"))
+    created = call("POST", "/api/runs", {"cap": cap})
+    run_queue(created["id"], cap)
+    finished = call("GET", "/api/runs/latest")
+    print(f"Run {finished['id']} {finished['status']}: {finished['summary']}")
 
 
-def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
-    """Run the agent on one claim and return its final reply."""
-    agent = create_agent(
-        llm or model(), tools=[check_backend], system_prompt=SYSTEM_PROMPT
-    )
-    result = agent.invoke(
-        {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
-        config={"configurable": {"thread_id": thread_id}},
-    )
-    return result["messages"][-1].text
+if __name__ == "__main__":
+    main()
