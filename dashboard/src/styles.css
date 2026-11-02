@@ -1,0 +1,295 @@
+:root {
+  --page: #f0f4f5;
+  --panel: #ffffff;
+  --ink: #073b4c;
+  --muted: #4f6f7b;
+  --soft: #e3ebee;
+  --link: #0b6f8f;
+  --sea-green: #06d6a0;
+  --marigold: #ffc145;
+  --coral: #f78c6b;
+  --cerulean: #118ab2;
+  --raspberry: #ef476f;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #04232e;
+    --panel: #000000;
+    --ink: #cdd8db;
+    --muted: #93a8af;
+    --soft: #10252d;
+    --link: #5fd0e8;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main,
+.bar {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+main {
+  padding-bottom: 48px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  padding-top: 20px;
+  padding-bottom: 8px;
+}
+
+.brand {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.tagline {
+  font-family: "Instrument Serif", serif;
+  font-size: 1.15rem;
+  color: var(--muted);
+}
+
+nav {
+  margin-left: auto;
+  display: flex;
+  gap: 16px;
+}
+
+a {
+  color: var(--link);
+}
+
+h1 {
+  font-size: 1.7rem;
+  margin: 16px 0;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 0 0 8px;
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 16px 0 6px;
+}
+
+.mono {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.92em;
+}
+
+.big {
+  font-size: 1.8rem;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 8px 10px;
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--soft);
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+button {
+  background: var(--sea-green);
+  color: #073b4c;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--soft);
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+input[type="number"] {
+  width: 5rem;
+}
+
+.chip {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chip.state-waiting,
+.chip.todo-done {
+  background: var(--sea-green);
+  color: #073b4c;
+}
+
+.chip.state-in_progress,
+.chip.todo-in_progress {
+  background: var(--marigold);
+  color: #073b4c;
+}
+
+.chip.state-awaiting_sign_off {
+  background: var(--coral);
+  color: #073b4c;
+}
+
+.chip.state-decided {
+  background: var(--cerulean);
+  color: #ffffff;
+}
+
+.chip.state-needs_handler,
+.chip.todo-left_for_handler {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+.chip.todo-todo {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.count.state-waiting .big {
+  color: var(--sea-green);
+}
+
+.count.state-in_progress .big {
+  color: var(--marigold);
+}
+
+.count.state-awaiting_sign_off .big {
+  color: var(--coral);
+}
+
+.count.state-decided .big {
+  color: var(--cerulean);
+}
+
+.count.state-needs_handler .big {
+  color: var(--raspberry);
+}
+
+.alert {
+  color: #ffffff;
+  background: var(--raspberry);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.todos,
+.steps {
+  padding-left: 20px;
+}
+
+.todos {
+  list-style: none;
+  padding: 0;
+}
+
+.todos li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+pre {
+  white-space: pre-wrap;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.summary {
+  white-space: pre-line;
+}

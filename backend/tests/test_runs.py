@@ -5,7 +5,7 @@ from backend.main import app
 
 
 def test_run_lifecycle_and_todos(client):
-    assert client.get("/api/runs/latest").status_code == 404
+    assert client.get("/api/runs/latest").json() is None
     run = client.post("/api/runs", json={"cap": 5}).json()
     assert run["status"] == "running"
     items = [

@@ -1,20 +1,53 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { formatMoney, claimType } from "./format";
+import { claim, claimRoutes, mockApi, run, summary } from "./testing";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.location.hash = "";
 });
 
-it("shows that the backend is up", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
+const routes = {
+  "GET /api/claims": [summary("CLM-1001", "waiting")],
+  "GET /api/runs/latest": run(),
+  "GET /api/instructions": { run: "Run the queue.", claim: "Work a claim." },
+  ...claimRoutes(claim()),
+};
+
+it("shows the queue first and moves between pages by hash", async () => {
+  mockApi(routes);
   render(<App />);
-  expect(await screen.findByText("Backend: up")).toBeDefined();
+  expect(await screen.findByText("Claims queue")).toBeDefined();
+
+  await act(() => {
+    window.location.hash = "#/claims/CLM-1001";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    return Promise.resolve();
+  });
+  expect(await screen.findByText("My flight home was canceled.")).toBeDefined();
+
+  await act(() => {
+    window.location.hash = "#/instructions";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    return Promise.resolve();
+  });
+  expect(await screen.findByText("Run the queue.")).toBeDefined();
 });
 
-it("shows that the backend is down", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+it("shows the instructions read only", async () => {
+  window.location.hash = "#/instructions";
+  mockApi(routes);
   render(<App />);
-  expect(await screen.findByText("Backend: down")).toBeDefined();
+  expect(await screen.findByText("Work a claim.")).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.querySelector("textarea, input")).toBeNull();
+});
+
+it("formats money in dollars and claim types in plain words", () => {
+  expect(formatMoney(1250)).toBe("$1,250.00");
+  expect(formatMoney(0.5)).toBe("$0.50");
+  expect(claimType("baggage_delay")).toBe("Baggage delay");
 });

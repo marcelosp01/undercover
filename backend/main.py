@@ -435,12 +435,12 @@ def create_run(body: RunIn) -> dict[str, Any]:
 
 
 @app.get("/api/runs/latest", operation_id="get_latest_run")
-def get_latest_run() -> dict[str, Any]:
-    """Get the current or most recent run with its to-do list."""
+def get_latest_run() -> dict[str, Any] | None:
+    """Get the current or most recent run with its to-do list, or null."""
     with closing(connect()) as connection:
         row = connection.execute("SELECT MAX(id) AS id FROM runs").fetchone()
         if row["id"] is None:
-            raise HTTPException(404, "No run yet")
+            return None
         return run_record(connection, row["id"])
 
 

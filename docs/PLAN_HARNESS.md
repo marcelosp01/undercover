@@ -99,20 +99,20 @@ React, Vite and TypeScript, strict and no `any`, styled to `docs/BRAND.md`: Inst
 - **Claim page**: story, items, documents, the policy and the customer history, the decision with payout, explanation and section, and the steps log, refreshed every two seconds while in progress. A Run agent button on a waiting claim calls `run_claim`. On an awaiting sign-off claim, a handler picker and a Sign off and pay button.
 - **Instructions page**: the run and claim instructions, read only.
 
-- [ ] `vitest` covers the queue, claim page, state labels, money formatting, polling start and stop, the run button, the sign-off flow and the instructions page, with the API mocked
-- [ ] `npm run check:ts` is clean (Prettier, ESLint, tsc, vitest with 80% coverage)
-- [ ] Playwright MCP, light mode: the queue shows 25 claims and the state counts add up to 25; screenshot matches the brand (fonts load, no outlines)
-- [ ] Playwright MCP, dark mode: computed page background is `#04232E`
-- [ ] Playwright MCP: CLM-1001 opens with its story and documents; the instructions page has no input or textarea
-- [ ] Playwright MCP with the stub model (backend started with the stub flag): Run agent on a waiting claim shows steps appearing, then a decision
-- [ ] Playwright MCP: an over-$1,000 claim shows `awaiting_sign_off`, and after sign-off shows `decided` with the payment
-- [ ] Playwright MCP at 390px wide: no horizontal scroll; no console errors on any page
+- [x] `vitest` covers the queue, claim page, state labels, money formatting, polling start and stop, the run button, the sign-off flow and the instructions page, with the API mocked
+- [x] `npm run check:ts` is clean (Prettier, ESLint, tsc, vitest with 80% coverage)
+- [x] Playwright MCP, light mode: the queue shows 25 claims and the state counts add up to 25; screenshot matches the brand (fonts load, no outlines)
+- [x] Playwright MCP, dark mode: computed page background is `#04232E`
+- [x] Playwright MCP: CLM-1001 opens with its story and documents; the instructions page has no input or textarea
+- [x] Playwright MCP with the stub model (backend started with the stub flag): Run agent on a waiting claim shows steps appearing, then a decision
+- [x] Playwright MCP: an over-$1,000 claim shows `awaiting_sign_off`, and after sign-off shows `decided` with the payment
+- [x] Playwright MCP at 390px wide: no horizontal scroll; no console errors on any page
 
 ## Phase 5: The run agent and its harness
 
 The part that answers `docs/HARNESS.md` items 1, 3, 4, 5 and 6 on the agent side.
 
-- `agent.main.run_queue(cap, thread_id, llm=None)` and the CLI `uv run -m agent.main --max-claims N`; no argument and no flag is a usage error, a claim id still runs one claim.
+- `agent.main.run_queue(cap, thread_id, llm=None)` and the CLI `uv run -m agent.main --max-claims N`; no argument runs the whole queue (decision 8), a claim id still runs one claim.
 - Run agent tools: `list_claims`, `update_todos`, `work_claim(claim_id)`, `finish_run(summary)`. `work_claim` refuses past the cap, runs a fresh claim agent on thread `claim-<id>-<attempt>`, and returns one line: the decision and payout, or what went wrong.
 - `work_claim` catches a claim agent failure, calls `fail_claim` and returns the failure as its one line. The run carries on.
 - `finish_run` calls the backend: if any waiting claim remains and the cap is not reached, it refuses and lists them. A run that ends anyway is marked incomplete with the missed ids.
@@ -120,18 +120,18 @@ The part that answers `docs/HARNESS.md` items 1, 3, 4, 5 and 6 on the agent side
 - Startup recovery of orphaned in-progress claims.
 - `backend/instructions/run.md` and `claim.md` written from the wording and the manual, covering the manual items the wording misses: third claim in 12 months, wild animals, meals without receipts. The claim agent is told to read only the sections it needs.
 
-- [ ] Stub test: a run with cap 5 on 25 waiting claims works exactly 5 and leaves 20 `waiting`
-- [ ] Stub test: the to-do list is stored by `update_todos` with the four statuses and ends with every item `done` or `left_for_handler`
-- [ ] Stub test: the run agent's message history holds only one-line claim reports, never a claim's documents (assert the sizes)
-- [ ] Stub test: a claim agent that raises on one claim does not stop the run; that claim is `waiting` with 1 attempt and no other claim is affected
-- [ ] Stub test: a claim that fails, returns to the queue and is tried again in the same run succeeds on the second try
-- [ ] Stub test: a claim that fails twice ends `needs_handler`
-- [ ] Stub test: a claim that failed after deciding keeps its decision and is not reset, decided twice or paid twice
-- [ ] Stub test: `finish_run` with a missed waiting claim inside the cap refuses, and with the cap reached it accepts
-- [ ] Stub test: an orphaned in-progress claim at run start is counted as a failed attempt
-- [ ] Retry tests: a stub that times out once and then answers does not count as a failed claim
-- [ ] A test checks that the instructions never mention `data/evals/`, and a grep shows nothing in them copied from it
-- [ ] Format, lint and pyright are clean; agent coverage is at least 80%
+- [x] Stub test: a run with cap 5 on 25 waiting claims works exactly 5 and leaves 20 `waiting`
+- [x] Stub test: the to-do list is stored by `update_todos` with the four statuses and ends with every item `done` or `left_for_handler`
+- [x] Stub test: the run agent's message history holds only one-line claim reports, never a claim's documents (assert the sizes)
+- [x] Stub test: a claim agent that raises on one claim does not stop the run; that claim is `waiting` with 1 attempt and no other claim is affected
+- [x] Stub test: a claim that fails, returns to the queue and is tried again in the same run succeeds on the second try
+- [x] Stub test: a claim that fails twice ends `needs_handler`
+- [x] Stub test: a claim that failed after deciding keeps its decision and is not reset, decided twice or paid twice
+- [x] Stub test: `finish_run` with a missed waiting claim inside the cap refuses, and with the cap reached it accepts
+- [x] Stub test: an orphaned in-progress claim at run start is counted as a failed attempt
+- [x] Retry tests: a stub that times out once and then answers does not count as a failed claim
+- [x] A test checks that the instructions never mention `data/evals/`, and a grep shows nothing in them copied from it
+- [x] Format, lint and pyright are clean; agent coverage is at least 80%
 
 ## Phase 6: Run page, live run, docs and the final check
 
@@ -141,14 +141,14 @@ Dashboard items 2 and 3 of the brief (the to-do list and the steps), the instruc
 - `e2e/` Playwright tests on a backend with a temporary database and the stub model: queue, claim detail, run agent, sign-off, instructions, a capped run with the to-do list filling in and the other claims left waiting.
 - `docs/SPEC.md` (manual no longer "Not for now", the run, the to-do list and `needs_handler`), `docs/TECH_STACK.md` (harness, model) and `docs/STATUS.md` (what is built, the API, how to run and reseed, how to run a capped run) are brought up to date. A short `README.md` section if needed.
 
-- [ ] `vitest` covers the to-do list panel, the cap control, polling, the summary and the sections-read list; `npm run check:ts` is clean
-- [ ] Playwright MCP with the stub model: Run queue with cap 5 shows the to-do list filling in and being ticked off, 5 claims move to a final state and 20 stay waiting
-- [ ] Live check: after `npm run reseed`, a run capped at five claims on the default model works five claims on its own; the dashboard shows the to-do list and, on each claim, its steps including the sections read; the other 20 stay waiting (run once by hand, results reported)
-- [ ] `npm run e2e` passes, covering the flows above
-- [ ] `npm run check` passes from a clean checkout state
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is
-- [ ] `git status` shows no database file, no `.env` and no change to `data/evals/`
-- [ ] Every phase is ticked off here and committed with the hook passing, no `--no-verify`
+- [x] `vitest` covers the to-do list panel, the cap control, polling, the summary and the sections-read list; `npm run check:ts` is clean
+- [x] Playwright MCP with the stub model: Run queue with cap 5 shows the to-do list filling in and being ticked off, 5 claims move to a final state and 20 stay waiting
+- [x] Live check: after `npm run reseed`, a run capped at five claims on the default model works five claims on its own; the dashboard shows the to-do list and, on each claim, its steps including the sections read; the other 20 stay waiting (run once by hand, results reported)
+- [x] `npm run e2e` passes, covering the flows above
+- [x] `npm run check` passes from a clean checkout state
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is
+- [x] `git status` shows no database file, no `.env` and no change to `data/evals/`
+- [x] Every phase is ticked off here and committed with the hook passing, no `--no-verify`
 
 ## Notes
 
