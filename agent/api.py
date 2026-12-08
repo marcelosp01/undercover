@@ -15,7 +15,7 @@ class ApiError(ToolException):
 @cache
 def backend() -> httpx.Client:
     """Return the client for the UnderCover backend."""
-    url = os.getenv("UNDERCOVER_BACKEND_URL", "http://localhost:8000")
+    url = os.getenv("UNDERCOVER_API", "http://127.0.0.1:8000")
     return httpx.Client(base_url=url, timeout=60)
 
 
@@ -29,6 +29,8 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:  # 
     return response.json()
 
 
-def api_tool(function: Any) -> StructuredTool:  # noqa: ANN401
+def api_tool(function: Any, parse_docstring: bool = False) -> StructuredTool:  # noqa: ANN401
     """Make a tool whose backend refusals go back to the model as text."""
-    return StructuredTool.from_function(function, handle_tool_error=True)
+    return StructuredTool.from_function(
+        function, handle_tool_error=True, parse_docstring=parse_docstring
+    )

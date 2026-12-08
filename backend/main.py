@@ -19,6 +19,7 @@ from backend.db import (
     ready,
     seed,
 )
+from backend.payout import Benefit, Line, Payout, work_out_payout
 
 INSTRUCTIONS_DIR = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
@@ -46,6 +47,14 @@ class DecisionIn(BaseModel):
     payout: float = Field(ge=0)
     explanation: str
     policy_section: str
+
+
+class PayoutIn(BaseModel):
+    """What the payout rules work from."""
+
+    benefit: Benefit
+    lines: list[Line]
+    paid_by_others: float = Field(ge=0)
 
 
 class StepIn(BaseModel):
@@ -338,6 +347,15 @@ def add_step(claim_id: str, step: StepIn) -> dict[str, str]:
         claim_row(connection, claim_id)
         add_step_row(connection, claim_id, step.kind, step.text)
     return {"text": step.text}
+
+
+@app.post("/api/claims/{claim_id}/payout", operation_id="calculate_payout")
+def calculate_payout(claim_id: str, body: PayoutIn) -> Payout:
+    """Work out the payout on a claim with UnderCover's payout rules."""
+    with closing(connect()) as connection:
+        claim = json.loads(claim_row(connection, claim_id)["data"])
+    policy = fetch("policies", "policy_id", claim["policy_id"])
+    return work_out_payout(policy, body.benefit, body.lines, body.paid_by_others)
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")

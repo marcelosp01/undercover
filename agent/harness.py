@@ -51,6 +51,7 @@ def describe(tool: str, args: dict[str, Any]) -> tuple[str, str] | None:
             "read",
             f"Read claims manual section {args.get('section')}",
         ),
+        "calculate_payout": ("action", "Worked out the payout"),
         "record_decision": (
             "action",
             f"Recorded the decision: {args.get('decision')}, "

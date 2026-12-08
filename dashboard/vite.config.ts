@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": `http://127.0.0.1:${process.env.UNDERCOVER_BACKEND_PORT ?? "8000"}`,
+      "/api": process.env.UNDERCOVER_API ?? "http://127.0.0.1:8000",
     },
   },
   test: {

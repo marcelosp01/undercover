@@ -22,14 +22,14 @@ export default defineConfig({
       env: {
         UNDERCOVER_DB: join(tmpdir(), "undercover-e2e.db"),
         UNDERCOVER_STUB: "1",
-        UNDERCOVER_BACKEND_URL: BACKEND,
+        UNDERCOVER_API: BACKEND,
       },
     },
     {
       command: "npx vite dashboard --port 5273 --strictPort",
       url: DASHBOARD,
       reuseExistingServer: false,
-      env: { UNDERCOVER_BACKEND_PORT: "8100" },
+      env: { UNDERCOVER_API: BACKEND },
     },
   ],
 });

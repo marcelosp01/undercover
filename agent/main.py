@@ -2,6 +2,8 @@
 
 import argparse
 
+from dotenv import load_dotenv
+
 from agent.api import call
 from agent.claim import run
 from agent.runner import run_queue
@@ -28,4 +30,5 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    load_dotenv(override=True)
     main()

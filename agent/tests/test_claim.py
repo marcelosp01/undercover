@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -162,3 +165,44 @@ def test_no_agent_code_reads_files():
         assert "open(" not in text, path
         assert "read_text" not in text, path
         assert "data/" not in text, path
+
+
+def test_the_payout_tool_works_from_the_claims_own_policy(backend):
+    lines = [
+        {
+            "description": "Cancelled hotel",
+            "amount": 420,
+            "quantity": 1,
+            "kind": "expense",
+            "nights": 0,
+            "hours": 0,
+        }
+    ]
+    llm = scripted(
+        tool_call(
+            "calculate_payout",
+            benefit="trip_cancellation",
+            lines=lines,
+            paid_by_others=0,
+        ),
+        tool_call("record_decision", **decision_args("decline", 0)),
+        AIMessage(content="Done."),
+    )
+    claim.run("CLM-1001", llm)
+    result = next(m for m in llm.seen[-1] if isinstance(m, ToolMessage))
+    assert '"needs_sign_off": false' in str(result.content)
+    steps = [s["text"] for s in get(backend, "CLM-1001")["steps"]]
+    assert "Worked out the payout" in steps
+
+
+def test_importing_the_agent_does_not_load_the_env_file():
+    env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+    code = "import os, agent.main, backend.main; print(os.getenv('DATABASE_URL'))"
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "None"
