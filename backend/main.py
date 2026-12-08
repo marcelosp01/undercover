@@ -1,24 +1,42 @@
 """The UnderCover backend."""
 
 import json
-import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import (
+    Connection,
+    RowMapping,
+    Table,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
 
 from backend import documents
 from backend.db import (
-    CLAIM_COLUMNS,
     approval_limit,
+    claim_query,
     claim_state,
-    connect,
+    claims,
+    customers,
+    engine,
+    handlers,
+    payments,
+    plans,
+    policies,
     ready,
+    runs,
     seed,
+    steps,
+    todos,
 )
 from backend.payout import Benefit, Line, Payout, work_out_payout
 
@@ -31,10 +49,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Create the database if it is missing and clean up after a restart."""
     if not ready():
         seed()
-    with closing(connect()) as connection, connection:
-        connection.execute("UPDATE runs SET status = 'failed' WHERE status = 'running'")
-        for claim_id in in_progress_ids(connection):
-            fail(connection, claim_id, "The server restarted while the claim was open")
+    with engine().begin() as db:
+        db.execute(
+            update(runs).where(runs.c.status == "running").values(status="failed")
+        )
+        for claim_id in in_progress_ids(db):
+            fail(db, claim_id, "The server restarted while the claim was open")
     yield
 
 
@@ -110,70 +130,69 @@ class FinishIn(BaseModel):
     missed: list[str]
 
 
-def fetch(table: str, key: str, value: str) -> dict[str, Any]:
+def fetch(table: Table, value: str) -> dict[str, Any]:
     """Return one stored record, or raise a 404."""
-    with closing(connect()) as connection:
-        row = connection.execute(
-            f"SELECT data FROM {table} WHERE {key} = ?",  # noqa: S608
-            (value,),
-        ).fetchone()
-    if row is None:
+    key = table.primary_key.columns.values()[0]
+    with engine().connect() as db:
+        data = db.scalar(select(table.c.data).where(key == value))
+    if data is None:
         raise HTTPException(404, f"{value} not found")
-    return json.loads(row["data"])
+    return json.loads(data)
 
 
-def claim_row(connection: sqlite3.Connection, claim_id: str) -> sqlite3.Row:
+def claim_row(db: Connection, claim_id: str) -> RowMapping:
     """Return a claim's row, or raise a 404."""
-    row = connection.execute(
-        f"SELECT {CLAIM_COLUMNS} FROM claims WHERE claim_id = ?",  # noqa: S608
-        (claim_id,),
-    ).fetchone()
+    query = claim_query().where(claims.c.claim_id == claim_id)
+    row = db.execute(query).mappings().first()
     if row is None:
         raise HTTPException(404, f"{claim_id} not found")
     return row
 
 
-def in_progress_ids(connection: sqlite3.Connection) -> list[str]:
-    """Return the ids of claims the agent has started and not finished."""
-    rows = connection.execute(
-        "SELECT claim_id FROM claims WHERE started = 1 AND decision IS NULL"
-    ).fetchall()
-    return [row["claim_id"] for row in rows]
-
-
-def add_step_row(
-    connection: sqlite3.Connection, claim_id: str, kind: str, text: str
-) -> None:
-    """Store a step on a claim."""
-    connection.execute(
-        "INSERT INTO steps (claim_id, kind, text) VALUES (?, ?, ?)",
-        (claim_id, kind, text),
+def locked_claim(db: Connection, claim_id: str) -> RowMapping:
+    """Return a claim's row, held until the transaction ends so writes queue up."""
+    db.execute(
+        select(claims.c.claim_id).where(claims.c.claim_id == claim_id).with_for_update()
     )
+    return claim_row(db, claim_id)
 
 
-def fail(connection: sqlite3.Connection, claim_id: str, reason: str) -> str:
+def change_claim(db: Connection, claim_id: str, **values: object) -> None:
+    """Update the facts stored on a claim."""
+    db.execute(update(claims).where(claims.c.claim_id == claim_id).values(**values))
+
+
+def in_progress_ids(db: Connection) -> list[str]:
+    """Return the ids of claims the agent has started and not finished."""
+    query = select(claims.c.claim_id).where(
+        claims.c.started, claims.c.decision.is_(None)
+    )
+    return list(db.scalars(query))
+
+
+def add_step_row(db: Connection, claim_id: str, kind: str, text: str) -> None:
+    """Store a step on a claim."""
+    db.execute(insert(steps).values(claim_id=claim_id, kind=kind, text=text))
+
+
+def fail(db: Connection, claim_id: str, reason: str) -> str:
     """Count a failed attempt and return the claim's new state."""
-    row = claim_row(connection, claim_id)
+    row = locked_claim(db, claim_id)
     if row["decision"] is not None:
         return claim_state(row)
     attempts = row["attempts"] + 1
     needs_handler = attempts >= MAX_ATTEMPTS
-    connection.execute(
-        "UPDATE claims SET started = 0, attempts = ?, needs_handler = ? "
-        "WHERE claim_id = ?",
-        (attempts, int(needs_handler), claim_id),
+    change_claim(
+        db, claim_id, started=False, attempts=attempts, needs_handler=needs_handler
     )
     outcome = "left for a handler" if needs_handler else "back in the queue"
     add_step_row(
-        connection,
-        claim_id,
-        "action",
-        f"Attempt {attempts} failed: {reason}. Claim {outcome}",
+        db, claim_id, "action", f"Attempt {attempts} failed: {reason}. Claim {outcome}"
     )
     return "needs_handler" if needs_handler else "waiting"
 
 
-def claim_summary(row: sqlite3.Row, names: dict[str, str]) -> dict[str, Any]:
+def claim_summary(row: RowMapping, names: dict[str, str]) -> dict[str, Any]:
     """Return the queue fields of a claim."""
     data = json.loads(row["data"])
     return {
@@ -196,16 +215,15 @@ def health() -> dict[str, str]:
 
 def summaries(where: str = "") -> list[dict[str, Any]]:
     """Return the claim summaries, in order, for the claims that match where."""
-    with closing(connect()) as connection:
+    with engine().connect() as db:
         names = {
-            row["customer_id"]: json.loads(row["data"])["name"]
-            for row in connection.execute("SELECT * FROM customers")
+            row.customer_id: json.loads(row.data)["name"]
+            for row in db.execute(select(customers))
         }
-        rows = connection.execute(
-            f"SELECT {CLAIM_COLUMNS} FROM claims ORDER BY claim_id"  # noqa: S608
-        ).fetchall()
-    claims = [claim_summary(row, names) for row in rows]
-    return [claim for claim in claims if not where or claim["state"] == where]
+        query = claim_query().order_by(claims.c.claim_id)
+        rows = db.execute(query).mappings().all()
+    found = [claim_summary(row, names) for row in rows]
+    return [claim for claim in found if not where or claim["state"] == where]
 
 
 @app.get("/api/claims", operation_id="list_claims")
@@ -223,12 +241,14 @@ def list_waiting_claims() -> list[dict[str, Any]]:
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str) -> dict[str, Any]:
     """Get one claim in full with its decision, steps and payment."""
-    with closing(connect()) as connection:
-        row = claim_row(connection, claim_id)
-        steps = connection.execute(
-            "SELECT id, kind, text, at FROM steps WHERE claim_id = ? ORDER BY id",
-            (claim_id,),
-        ).fetchall()
+    with engine().connect() as db:
+        row = claim_row(db, claim_id)
+        query = (
+            select(steps.c.id, steps.c.kind, steps.c.text, steps.c.at)
+            .where(steps.c.claim_id == claim_id)
+            .order_by(steps.c.id)
+        )
+        done = db.execute(query).mappings().all()
     decision = None
     if row["decision"] is not None:
         decision = {
@@ -245,26 +265,26 @@ def get_claim(claim_id: str) -> dict[str, Any]:
         "decision": decision,
         "signed_off_by": row["signed_off_by"],
         "paid_amount": row["paid_amount"],
-        "steps": [dict(step) for step in steps],
+        "steps": [dict(step) for step in done],
     }
 
 
 @app.get("/api/policies/{policy_id}", operation_id="get_policy")
 def get_policy(policy_id: str) -> dict[str, Any]:
     """Get a policy."""
-    return fetch("policies", "policy_id", policy_id)
+    return fetch(policies, policy_id)
 
 
 @app.get("/api/plans/{plan}", operation_id="get_plan")
 def get_plan(plan: str) -> dict[str, Any]:
     """Get a plan's limits."""
-    return fetch("plans", "plan", plan)
+    return fetch(plans, plan)
 
 
 @app.get("/api/customers/{customer_id}", operation_id="get_customer")
 def get_customer(customer_id: str) -> dict[str, Any]:
     """Get a customer's name and claim history."""
-    customer = fetch("customers", "customer_id", customer_id)
+    customer = fetch(customers, customer_id)
     keep = ("customer_id", "name", "customer_since", "previous_claims")
     return {key: customer[key] for key in keep}
 
@@ -272,9 +292,9 @@ def get_customer(customer_id: str) -> dict[str, Any]:
 @app.get("/api/handlers", operation_id="list_handlers")
 def list_handlers() -> list[dict[str, Any]]:
     """List the claims handlers."""
-    with closing(connect()) as connection:
-        rows = connection.execute("SELECT data FROM handlers ORDER BY handler_id")
-        return [json.loads(row["data"]) for row in rows]
+    with engine().connect() as db:
+        query = select(handlers.c.data).order_by(handlers.c.handler_id)
+        return [json.loads(data) for data in db.scalars(query)]
 
 
 def section_list(document: str) -> list[dict[str, Any]]:
@@ -330,34 +350,29 @@ def get_instructions() -> dict[str, str]:
 def start_claim(claim_id: str) -> dict[str, str]:
     """Mark a waiting claim as in progress, on a new thread of work."""
     thread_id = f"{claim_id}-{uuid4().hex[:8]}"
-    with closing(connect()) as connection, connection:
-        claim_row(connection, claim_id)
-        started = connection.execute(
-            "UPDATE claims SET started = 1, thread_id = ? WHERE claim_id = ? "
-            "AND started = 0 AND decision IS NULL AND needs_handler = 0",
-            (thread_id, claim_id),
-        )
-        if started.rowcount == 0:
+    with engine().begin() as db:
+        if claim_state(locked_claim(db, claim_id)) != "waiting":
             raise HTTPException(409, f"{claim_id} is not waiting")
-        add_step_row(connection, claim_id, "action", "Started the claim")
+        change_claim(db, claim_id, started=True, thread_id=thread_id)
+        add_step_row(db, claim_id, "action", "Started the claim")
     return {"state": "in_progress", "thread_id": thread_id}
 
 
 @app.post("/api/claims/{claim_id}/steps", operation_id="add_step")
 def add_step(claim_id: str, step: StepIn) -> dict[str, str]:
     """Log a step on a claim."""
-    with closing(connect()) as connection, connection:
-        claim_row(connection, claim_id)
-        add_step_row(connection, claim_id, step.kind, step.text)
+    with engine().begin() as db:
+        claim_row(db, claim_id)
+        add_step_row(db, claim_id, step.kind, step.text)
     return {"text": step.text}
 
 
 @app.post("/api/claims/{claim_id}/payout", operation_id="calculate_payout")
 def calculate_payout(claim_id: str, body: PayoutIn) -> Payout:
     """Work out the payout on a claim with UnderCover's payout rules."""
-    with closing(connect()) as connection:
-        claim = json.loads(claim_row(connection, claim_id)["data"])
-    policy = fetch("policies", "policy_id", claim["policy_id"])
+    with engine().connect() as db:
+        claim = json.loads(claim_row(db, claim_id)["data"])
+    policy = fetch(policies, claim["policy_id"])
     return work_out_payout(policy, body.benefit, body.lines, body.paid_by_others)
 
 
@@ -366,115 +381,92 @@ def record_decision(claim_id: str, body: DecisionIn) -> dict[str, str]:
     """Record the decision on a claim that has none yet."""
     if (body.decision == "approve") == (body.payout == 0):
         raise HTTPException(422, "An approval needs a payout and the others need none")
-    with closing(connect()) as connection, connection:
-        claim_row(connection, claim_id)
-        saved = connection.execute(
-            "UPDATE claims SET decision = ?, payout = ?, explanation = ?, "
-            "policy_section = ? WHERE claim_id = ? AND decision IS NULL",
-            (
-                body.decision,
-                body.payout,
-                body.explanation,
-                body.policy_section,
-                claim_id,
-            ),
-        )
-        if saved.rowcount == 0:
+    with engine().begin() as db:
+        if locked_claim(db, claim_id)["decision"] is not None:
             raise HTTPException(409, f"{claim_id} already has a decision")
-        state = claim_state(claim_row(connection, claim_id))
+        change_claim(db, claim_id, **body.model_dump())
+        state = claim_state(claim_row(db, claim_id))
     return {"state": state}
 
 
 @app.post("/api/claims/{claim_id}/fail", operation_id="fail_claim")
 def fail_claim(claim_id: str, body: FailIn) -> dict[str, str]:
     """Count a failed attempt: back to waiting, or left for a handler on the second."""
-    with closing(connect()) as connection, connection:
-        return {"state": fail(connection, claim_id, body.reason)}
+    with engine().begin() as db:
+        return {"state": fail(db, claim_id, body.reason)}
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(claim_id: str, body: SignOffIn) -> dict[str, str]:
     """Let a handler sign off an approved payout over the limit."""
-    with closing(connect()) as connection, connection:
-        row = claim_row(connection, claim_id)
-        handler = connection.execute(
-            "SELECT data FROM handlers WHERE handler_id = ?", (body.handler_id,)
-        ).fetchone()
-        if handler is None or not json.loads(handler["data"])["can_approve_over_limit"]:
+    with engine().begin() as db:
+        row = locked_claim(db, claim_id)
+        data = db.scalar(
+            select(handlers.c.data).where(handlers.c.handler_id == body.handler_id)
+        )
+        if data is None or not json.loads(data)["can_approve_over_limit"]:
             raise HTTPException(409, f"{body.handler_id} cannot sign off")
         if claim_state(row) != "awaiting_sign_off":
             raise HTTPException(409, f"{claim_id} is not awaiting sign-off")
-        connection.execute(
-            "UPDATE claims SET signed_off_by = ? WHERE claim_id = ?",
-            (body.handler_id, claim_id),
-        )
-        add_step_row(connection, claim_id, "action", f"Signed off by {body.handler_id}")
+        change_claim(db, claim_id, signed_off_by=body.handler_id)
+        add_step_row(db, claim_id, "action", f"Signed off by {body.handler_id}")
     return {"state": "decided"}
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, body: PayIn) -> dict[str, float]:
     """Pay the approved payout, once, and only after sign-off when over the limit."""
-    with closing(connect()) as connection, connection:
-        row = claim_row(connection, claim_id)
+    with engine().begin() as db:
+        row = locked_claim(db, claim_id)
         if row["decision"] != "approve":
             raise HTTPException(409, f"{claim_id} is not approved")
         if round(body.amount, 2) != round(row["payout"], 2):
             raise HTTPException(409, f"The approved payout is {row['payout']:.2f}")
         if row["payout"] > approval_limit() and row["signed_off_by"] is None:
             raise HTTPException(409, "The payout needs a handler's sign-off first")
-        paid = connection.execute(
-            "UPDATE claims SET paid_amount = ? WHERE claim_id = ? "
-            "AND paid_amount IS NULL",
-            (body.amount, claim_id),
-        )
-        if paid.rowcount == 0:
+        if row["paid_amount"] is not None:
             raise HTTPException(409, f"{claim_id} is already paid")
-        add_step_row(connection, claim_id, "action", f"Paid ${body.amount:,.2f}")
+        db.execute(insert(payments).values(claim_id=claim_id, amount=body.amount))
+        add_step_row(db, claim_id, "action", f"Paid ${body.amount:,.2f}")
     return {"paid": body.amount}
 
 
-def run_record(connection: sqlite3.Connection, run_id: int) -> dict[str, Any]:
+def run_record(db: Connection, run_id: int) -> dict[str, Any]:
     """Return a run with its to-do list, or raise a 404."""
-    row = connection.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    row = db.execute(select(runs).where(runs.c.id == run_id)).mappings().first()
     if row is None:
         raise HTTPException(404, f"Run {run_id} not found")
-    todos = connection.execute(
-        "SELECT text, status FROM todos WHERE run_id = ? ORDER BY position", (run_id,)
-    ).fetchall()
+    items = (
+        select(todos.c.text, todos.c.status)
+        .where(todos.c.run_id == run_id)
+        .order_by(todos.c.position)
+    )
     return {
-        "id": row["id"],
-        "cap": row["cap"],
-        "status": row["status"],
-        "summary": row["summary"],
+        **row,
         "missed": json.loads(row["missed"]),
-        "started_at": row["started_at"],
-        "todos": [dict(todo) for todo in todos],
+        "todos": [dict(todo) for todo in db.execute(items).mappings()],
     }
 
 
 @app.post("/api/runs", operation_id="create_run")
 def create_run(body: RunIn) -> dict[str, Any]:
     """Create a run of the agent on the queue, recovering claims left open."""
-    with closing(connect()) as connection, connection:
-        if connection.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
+    with engine().begin() as db:
+        if db.execute(select(runs.c.id).where(runs.c.status == "running")).first():
             raise HTTPException(409, "A run is already going")
-        for claim_id in in_progress_ids(connection):
-            fail(connection, claim_id, "An earlier run left the claim open")
-        run_id = connection.execute(
-            "INSERT INTO runs (cap) VALUES (?)", (body.cap,)
-        ).lastrowid
-        return run_record(connection, run_id or 0)
+        for claim_id in in_progress_ids(db):
+            fail(db, claim_id, "An earlier run left the claim open")
+        created = db.execute(insert(runs).values(cap=body.cap))
+        assert created.inserted_primary_key  # noqa: S101
+        return run_record(db, created.inserted_primary_key[0])
 
 
 @app.get("/api/runs/latest", operation_id="get_latest_run")
 def get_latest_run() -> dict[str, Any] | None:
     """Get the current or most recent run with its to-do list, or null."""
-    with closing(connect()) as connection:
-        row = connection.execute("SELECT MAX(id) AS id FROM runs").fetchone()
-        if row["id"] is None:
-            return None
-        return run_record(connection, row["id"])
+    with engine().connect() as db:
+        run_id = db.scalar(select(func.max(runs.c.id)))
+        return None if run_id is None else run_record(db, run_id)
 
 
 def launch_queue(run_id: int, cap: int) -> None:
@@ -494,8 +486,8 @@ def launch_claim(claim_id: str) -> None:
 @app.post("/api/runs/{run_id}/start", operation_id="start_run")
 def start_run(run_id: int, background: BackgroundTasks) -> dict[str, str]:
     """Start the run agent on a created run in the background."""
-    with closing(connect()) as connection:
-        cap = run_record(connection, run_id)["cap"]
+    with engine().connect() as db:
+        cap = run_record(db, run_id)["cap"]
     background.add_task(launch_queue, run_id, cap)
     return {"status": "started"}
 
@@ -503,33 +495,35 @@ def start_run(run_id: int, background: BackgroundTasks) -> dict[str, str]:
 @app.put("/api/runs/{run_id}/todos", operation_id="set_todos")
 def set_todos(run_id: int, body: TodosIn) -> dict[str, Any]:
     """Replace the run's to-do list."""
-    with closing(connect()) as connection, connection:
-        run_record(connection, run_id)
-        connection.execute("DELETE FROM todos WHERE run_id = ?", (run_id,))
-        connection.executemany(
-            "INSERT INTO todos VALUES (?, ?, ?, ?)",
-            [(run_id, i, item.text, item.status) for i, item in enumerate(body.items)],
-        )
-        return run_record(connection, run_id)
+    with engine().begin() as db:
+        run_record(db, run_id)
+        db.execute(delete(todos).where(todos.c.run_id == run_id))
+        if body.items:
+            db.execute(
+                insert(todos),
+                [
+                    {"run_id": run_id, "position": i, **item.model_dump()}
+                    for i, item in enumerate(body.items)
+                ],
+            )
+        return run_record(db, run_id)
 
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: int, body: FinishIn) -> dict[str, Any]:
     """Save a run's summary and mark how it ended."""
-    with closing(connect()) as connection, connection:
-        run_record(connection, run_id)
-        connection.execute(
-            "UPDATE runs SET status = ?, summary = ?, missed = ? WHERE id = ?",
-            (body.status, body.summary, json.dumps(body.missed), run_id),
-        )
-        return run_record(connection, run_id)
+    values = {**body.model_dump(), "missed": json.dumps(body.missed)}
+    with engine().begin() as db:
+        run_record(db, run_id)
+        db.execute(update(runs).where(runs.c.id == run_id).values(**values))
+        return run_record(db, run_id)
 
 
 @app.post("/api/claims/{claim_id}/run", operation_id="run_claim")
 def run_claim(claim_id: str, background: BackgroundTasks) -> dict[str, str]:
     """Run the claim agent on one named claim in the background."""
-    with closing(connect()) as connection:
-        if claim_state(claim_row(connection, claim_id)) != "waiting":
+    with engine().connect() as db:
+        if claim_state(claim_row(db, claim_id)) != "waiting":
             raise HTTPException(409, f"{claim_id} is not waiting")
     background.add_task(launch_claim, claim_id)
     return {"status": "started"}

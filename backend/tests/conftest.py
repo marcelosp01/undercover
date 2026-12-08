@@ -8,6 +8,7 @@ from backend.main import app
 @pytest.fixture(autouse=True)
 def database(tmp_path, monkeypatch):
     """Give every test its own freshly seeded database."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     seed()
 

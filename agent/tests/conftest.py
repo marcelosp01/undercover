@@ -11,9 +11,9 @@ from backend.main import app
 @pytest.fixture(autouse=True)
 def backend(tmp_path, monkeypatch):
     """Point the agent at an in-process backend with its own seeded database."""
-    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     for name in ("UNDERCOVER_STUB", "LANGFUSE_PUBLIC_KEY", "DATABASE_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     monkeypatch.setattr(harness, "RETRY_DELAY", 0)
     seed()
     client = TestClient(app)

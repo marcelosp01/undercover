@@ -1,56 +1,141 @@
-"""The SQLite database: schema, seed data and claim state."""
+"""The database: tables, seed data and claim state, on SQLite or Postgres."""
 
 import json
 import os
-import sqlite3
-from contextlib import closing
+from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Engine,
+    Float,
+    Integer,
+    MetaData,
+    NullPool,
+    RowMapping,
+    Select,
+    String,
+    Table,
+    Text,
+    create_engine,
+    insert,
+    inspect,
+    make_url,
+    select,
+    text,
+)
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-SEED_FILES = ("claims", "policies", "customers", "handlers")
+SCHEMA = "undercover"
+POOL_SIZE = 4
 
-SCHEMA = """
-CREATE TABLE claims (
-    claim_id TEXT PRIMARY KEY, data TEXT NOT NULL,
-    started INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
-    needs_handler INTEGER NOT NULL DEFAULT 0, thread_id TEXT,
-    decision TEXT, payout REAL, explanation TEXT, policy_section TEXT,
-    signed_off_by TEXT, paid_amount REAL);
-CREATE TABLE policies (policy_id TEXT PRIMARY KEY, data TEXT NOT NULL);
-CREATE TABLE customers (customer_id TEXT PRIMARY KEY, data TEXT NOT NULL);
-CREATE TABLE handlers (handler_id TEXT PRIMARY KEY, data TEXT NOT NULL);
-CREATE TABLE plans (plan TEXT PRIMARY KEY, data TEXT NOT NULL);
-CREATE TABLE steps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, claim_id TEXT NOT NULL,
-    kind TEXT NOT NULL, text TEXT NOT NULL,
-    at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, cap INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'running', summary TEXT NOT NULL DEFAULT '',
-    missed TEXT NOT NULL DEFAULT '[]',
-    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE todos (
-    run_id INTEGER NOT NULL, position INTEGER NOT NULL,
-    text TEXT NOT NULL, status TEXT NOT NULL);
-"""
+metadata = MetaData()
 
-CLAIM_COLUMNS = (
-    "claim_id, data, started, attempts, needs_handler, decision, payout, "
-    "explanation, policy_section, signed_off_by, paid_amount, thread_id"
+
+def now() -> str:
+    """Return the time in UTC, as stored and sent to the dashboard."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def records(name: str, key: str) -> Table:
+    """Declare a table of seed records held as JSON."""
+    return Table(
+        name,
+        metadata,
+        Column(key, String, primary_key=True),
+        Column("data", Text, nullable=False),
+    )
+
+
+claims = Table(
+    "claims",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("data", Text, nullable=False),
+    Column("started", Boolean, nullable=False, default=False),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("needs_handler", Boolean, nullable=False, default=False),
+    Column("thread_id", String),
+    Column("decision", String),
+    Column("payout", Float),
+    Column("explanation", Text),
+    Column("policy_section", Text),
+    Column("signed_off_by", String),
+    Column("signed_off_at", String),
+)
+policies = records("policies", "policy_id")
+customers = records("customers", "customer_id")
+handlers = records("handlers", "handler_id")
+plans = records("plans", "plan")
+steps = Table(
+    "steps",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("claim_id", String, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("at", String, nullable=False, default=now),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("cap", Integer, nullable=False),
+    Column("status", String, nullable=False, default="running"),
+    Column("summary", Text, nullable=False, default=""),
+    Column("missed", Text, nullable=False, default="[]"),
+    Column("started_at", String, nullable=False, default=now),
+)
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("claim_id", String, primary_key=True),
+)
+todos = Table(
+    "todos",
+    metadata,
+    Column("run_id", Integer, nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("status", String, nullable=False),
+)
+payments = Table(
+    "payments",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("amount", Float, nullable=False),
+    Column("signed_off_by", String),
+    Column("signed_off_at", String),
+    Column("paid_at", String, nullable=False, default=now),
 )
 
 
 def db_path() -> Path:
-    """Return the database file, from UNDERCOVER_DB or the default."""
+    """Return the SQLite file, from UNDERCOVER_DB or the default."""
     return Path(os.getenv("UNDERCOVER_DB") or Path(__file__).parent / "undercover.db")
 
 
-def connect() -> sqlite3.Connection:
-    """Open a connection that returns rows as mappings."""
-    connection = sqlite3.connect(db_path(), timeout=30)
-    connection.row_factory = sqlite3.Row
-    return connection
+@cache
+def engine_for(url: str) -> Engine:
+    """Return the engine for one database, with a small pool on Postgres."""
+    if url.startswith("sqlite"):
+        return create_engine(url, poolclass=NullPool, connect_args={"timeout": 30})
+    return create_engine(
+        make_url(url).set(drivername="postgresql+psycopg"),
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"options": f"-c search_path={SCHEMA}"},
+    )
+
+
+def engine() -> Engine:
+    """Return the engine: Postgres when DATABASE_URL is set, otherwise SQLite."""
+    return engine_for(os.getenv("DATABASE_URL") or f"sqlite:///{db_path()}")
 
 
 def load(name: str) -> Any:  # noqa: ANN401
@@ -59,37 +144,30 @@ def load(name: str) -> Any:  # noqa: ANN401
 
 
 def seed() -> None:
-    """Replace the database with a fresh one built from data/."""
-    db_path().unlink(missing_ok=True)
-    keys = {
-        "claims": "claim_id",
-        "policies": "policy_id",
-        "customers": "customer_id",
-        "handlers": "handler_id",
+    """Rebuild our tables from data/, leaving any other tables alone."""
+    seeds = {
+        claims: load("claims"),
+        policies: load("policies"),
+        customers: load("customers"),
+        handlers: load("handlers"),
+        plans: load("plans")["plans"],
     }
-    with closing(connect()) as connection, connection:
-        connection.executescript(SCHEMA)
-        for name in SEED_FILES:
-            for row in load(name):
-                connection.execute(
-                    f"INSERT INTO {name} ({keys[name]}, data) VALUES (?, ?)",  # noqa: S608
-                    (row[keys[name]], json.dumps(row)),
-                )
-        for plan in load("plans")["plans"]:
-            connection.execute(
-                "INSERT INTO plans VALUES (?, ?)", (plan["plan"], json.dumps(plan))
+    with engine().begin() as db:
+        if db.dialect.name == "postgresql":
+            db.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+        metadata.drop_all(db)
+        metadata.create_all(db)
+        for table, rows in seeds.items():
+            key = table.primary_key.columns.keys()[0]
+            db.execute(
+                insert(table),
+                [{key: row[key], "data": json.dumps(row)} for row in rows],
             )
 
 
 def ready() -> bool:
-    """Say whether the database file exists and holds the claims table."""
-    if not db_path().exists():
-        return False
-    with closing(connect()) as connection:
-        found = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE name = 'claims'"
-        ).fetchone()
-    return found is not None
+    """Say whether the database holds the claims table."""
+    return inspect(engine()).has_table(claims.name)
 
 
 def approval_limit() -> float:
@@ -97,7 +175,14 @@ def approval_limit() -> float:
     return float(load("company")["payout_approval_limit"])
 
 
-def claim_state(row: sqlite3.Row) -> str:
+def claim_query() -> Select[Any]:
+    """Select claims with what has been paid on them."""
+    return select(claims, payments.c.amount.label("paid_amount")).outerjoin(
+        payments, payments.c.claim_id == claims.c.claim_id
+    )
+
+
+def claim_state(row: RowMapping) -> str:
     """Work out a claim's state from the facts stored on it."""
     if row["decision"] is None:
         if row["needs_handler"]:

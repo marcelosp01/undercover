@@ -1,10 +1,10 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 and 2 are done.
+The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 3 are done.
 
 ## What is built
 
-- `backend/`: SQLite seeded from `data/` (never `data/evals/`). Claim state is derived from stored facts: `waiting`, `in_progress`, `awaiting_sign_off`, `decided`, `needs_handler`.
+- `backend/`: SQLAlchemy Core on Supabase (schema `undercover`, at most 4 connections) when `DATABASE_URL` is set, otherwise SQLite. Seeded from `data/` (never `data/evals/`). Claim state is derived from stored facts: `waiting`, `in_progress`, `awaiting_sign_off`, `decided`, `needs_handler`.
   - Rules in the backend: a payout over the limit in `data/company.json` ($1,000) cannot be paid until a handler signs off; one decision and one payment per claim; a claim can only be started when waiting.
   - A failed claim goes back to waiting; a second failure makes it `needs_handler`. A claim that already has a decision is never reset.
   - Runs, to-do lists and the agent's instructions (`backend/instructions/run.md`, `claim.md`). The wording and the manual are served by section.
@@ -21,8 +21,8 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
 
 ## How to run it
 
-- `uv sync` and `npm install`, then `npm run dev` starts the backend and the dashboard. The database is created on first start.
-- `npm run reseed` rebuilds the database from `data/`.
+- `uv sync` and `npm install`, then `npm run dev` starts the backend and the dashboard. The database is created on first start. With `DATABASE_URL` in `.env` it is on Supabase.
+- `npm run reseed` rebuilds our tables from `data/`, on the database in `.env`.
 - From the dashboard: Run queue with a cap, or Run agent on one waiting claim.
 - From the command line, with the backend running: `uv run -m agent.main --max-claims 5` works at most five claims; `uv run -m agent.main CLM-1001` works one; no argument works the whole queue.
 - For a live run, reseed first and cap the run at five claims. `MODEL_NAME` overrides the default model.

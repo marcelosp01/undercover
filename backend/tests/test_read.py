@@ -1,11 +1,14 @@
-from contextlib import closing
+from sqlalchemy import func, select
 
-from backend.db import connect, db_path, ready, seed
+from backend import db
+from backend.db import db_path, engine, engine_for, metadata, ready, seed
 
 
 def count(table):
-    with closing(connect()) as connection:
-        return connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
+    with engine().connect() as connection:
+        return connection.scalar(
+            select(func.count()).select_from(metadata.tables[table])
+        )
 
 
 def test_seed_counts():
@@ -87,7 +90,20 @@ def test_instructions(client):
 def test_ready_is_false_for_a_missing_or_empty_database(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "other.db"))
     assert not ready()
-    connect().close()
+    engine().connect().close()
     assert not ready()
     seed()
     assert ready()
+
+
+def test_postgres_gets_a_small_pool_in_its_own_schema(monkeypatch):
+    made = []
+    monkeypatch.setattr(db, "create_engine", lambda *a, **k: made.append((a, k)))
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db.example:5432/postgres")
+    engine()
+    engine_for.cache_clear()
+    (((url,), options),) = made
+    assert url.drivername == "postgresql+psycopg"
+    assert options["pool_size"] == 4
+    assert options["max_overflow"] == 0
+    assert options["connect_args"] == {"options": "-c search_path=undercover"}

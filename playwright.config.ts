@@ -20,6 +20,7 @@ export default defineConfig({
       url: `${BACKEND}/api/health`,
       reuseExistingServer: false,
       env: {
+        DATABASE_URL: "",
         UNDERCOVER_DB: join(tmpdir(), "undercover-e2e.db"),
         UNDERCOVER_STUB: "1",
         UNDERCOVER_API: BACKEND,

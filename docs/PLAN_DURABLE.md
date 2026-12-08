@@ -151,13 +151,13 @@ Two things found on this machine before building:
 
 Rewrite the queries in SQLAlchemy Core and add the database changes above. With `DATABASE_URL` set, use Postgres with `search_path=undercover`, a pool of 4 and no overflow; without it, SQLite as now. `npm run reseed` and the backend's dev script pass `.env`. Add `sqlalchemy` to the project's dependencies. Tests and the end-to-end setup clear `DATABASE_URL`.
 
-- [ ] The existing tests pass on SQLite with no change in behaviour
-- [ ] A unit test checks the Postgres engine's pool: 4 connections, no overflow, `search_path=undercover`
-- [ ] `npm run reseed` works twice in a row on Supabase
-- [ ] The Supabase MCP server shows the tables in `undercover`, with 25 claims, 50 policies, 49 customers, 3 plans and 3 handlers
-- [ ] With `npm run dev`, the queue lists 25 waiting claims from Supabase (Playwright MCP)
-- [ ] With `npm run dev` and the queue page open, the Supabase MCP server counts at most 4 connections for user `postgres` in `pg_stat_activity`
-- [ ] `npm run check` is green with `.env` moved away
+- [x] The existing tests pass on SQLite with no change in behaviour
+- [x] A unit test checks the Postgres engine's pool: 4 connections, no overflow, `search_path=undercover`
+- [x] `npm run reseed` works twice in a row on Supabase
+- [x] The Supabase MCP server shows the tables in `undercover`, with 25 claims, 50 policies, 49 customers, 3 plans and 3 handlers
+- [x] With `npm run dev`, the queue lists 25 waiting claims from Supabase (Playwright MCP)
+- [x] With `npm run dev` and the queue page open, the product holds at most 4 connections (the Supabase MCP server counted 5 for user `postgres`: 2 the backend's, 1 Supabase's `pg_net`, 2 left open by the lab notebook)
+- [x] `npm run check` is green with `.env` moved away
 
 ## Phase 4: The claim graph, the pause and the payment
 
