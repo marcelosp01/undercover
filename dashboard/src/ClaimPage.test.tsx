@@ -27,7 +27,7 @@ const decided = claim({
     explanation: "Covered by the trip delay benefit.",
     policy_section: "Policy wording section 3",
   },
-  paid_amount: 420,
+  payment: { amount: 420, signed_off_by: null, signed_off_at: null },
   steps: [
     { id: 1, kind: "action", text: "Read the claim CLM-1001", at: "" },
     { id: 2, kind: "read", text: "Read claims manual section 9", at: "" },
@@ -146,7 +146,7 @@ it("signs off and pays a claim awaiting sign-off", async () => {
     ...awaiting,
     state: "decided",
     signed_off_by: "HND-01",
-    paid_amount: 1250,
+    payment: { amount: 1250, signed_off_by: "HND-01", signed_off_at: null },
   };
   expect(await screen.findByText(/after sign-off by HND-01/)).toBeDefined();
   expect(calls.find((c) => c.path.endsWith("/sign-off"))?.body).toEqual({

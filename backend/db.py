@@ -177,9 +177,9 @@ def approval_limit() -> float:
 
 def claim_query() -> Select[Any]:
     """Select claims with what has been paid on them."""
-    return select(claims, payments.c.amount.label("paid_amount")).outerjoin(
-        payments, payments.c.claim_id == claims.c.claim_id
-    )
+    return select(
+        claims, payments.c.amount.label("paid_amount"), payments.c.paid_at
+    ).outerjoin(payments, payments.c.claim_id == claims.c.claim_id)
 
 
 def claim_state(row: RowMapping) -> str:
@@ -188,7 +188,8 @@ def claim_state(row: RowMapping) -> str:
         if row["needs_handler"]:
             return "needs_handler"
         return "in_progress" if row["started"] else "waiting"
-    over_limit = row["decision"] == "approve" and row["payout"] > approval_limit()
-    if over_limit and row["signed_off_by"] is None:
+    if row["decision"] != "approve" or row["paid_amount"] is not None:
+        return "decided"
+    if row["payout"] > approval_limit() and row["signed_off_by"] is None:
         return "awaiting_sign_off"
-    return "decided"
+    return "in_progress"

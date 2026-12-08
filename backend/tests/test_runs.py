@@ -74,8 +74,8 @@ def test_start_run_and_run_claim_launch_the_agent(client, monkeypatch):
 
 def test_launchers_call_the_agent(monkeypatch):
     calls = []
-    monkeypatch.setattr("agent.main.run_queue", lambda *args: calls.append(args))
-    monkeypatch.setattr("agent.main.run", lambda *args: calls.append(args))
+    monkeypatch.setattr("agent.harness.run_queue", lambda *args: calls.append(args))
+    monkeypatch.setattr("agent.harness.work_claim", lambda *args: calls.append(args))
     main.launch_queue(1, 5)
     main.launch_claim("CLM-1001")
     assert calls == [(1, 5), ("CLM-1001",)]

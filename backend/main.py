@@ -29,6 +29,7 @@ from backend.db import (
     customers,
     engine,
     handlers,
+    now,
     payments,
     plans,
     policies,
@@ -238,24 +239,24 @@ def list_waiting_claims() -> list[dict[str, Any]]:
     return summaries("waiting")
 
 
-@app.get("/api/claims/{claim_id}", operation_id="get_claim")
-def get_claim(claim_id: str) -> dict[str, Any]:
-    """Get one claim in full with its decision, steps and payment."""
-    with engine().connect() as db:
-        row = claim_row(db, claim_id)
-        query = (
-            select(steps.c.id, steps.c.kind, steps.c.text, steps.c.at)
-            .where(steps.c.claim_id == claim_id)
-            .order_by(steps.c.id)
-        )
-        done = db.execute(query).mappings().all()
-    decision = None
+def full_claim(db: Connection, claim_id: str) -> dict[str, Any]:
+    """Return one claim with its decision, sign-off, payment and steps."""
+    row = claim_row(db, claim_id)
+    query = (
+        select(steps.c.id, steps.c.kind, steps.c.text, steps.c.at)
+        .where(steps.c.claim_id == claim_id)
+        .order_by(steps.c.id)
+    )
+    decision = payment = None
     if row["decision"] is not None:
-        decision = {
-            "decision": row["decision"],
-            "payout": row["payout"],
-            "explanation": row["explanation"],
-            "policy_section": row["policy_section"],
+        keys = ("decision", "payout", "explanation", "policy_section")
+        decision = {key: row[key] for key in keys}
+    if row["paid_amount"] is not None:
+        payment = {
+            "amount": row["paid_amount"],
+            "signed_off_by": row["signed_off_by"],
+            "signed_off_at": row["signed_off_at"],
+            "paid_at": row["paid_at"],
         }
     return {
         **json.loads(row["data"]),
@@ -264,9 +265,17 @@ def get_claim(claim_id: str) -> dict[str, Any]:
         "thread_id": row["thread_id"],
         "decision": decision,
         "signed_off_by": row["signed_off_by"],
-        "paid_amount": row["paid_amount"],
-        "steps": [dict(step) for step in done],
+        "signed_off_at": row["signed_off_at"],
+        "payment": payment,
+        "steps": [dict(step) for step in db.execute(query).mappings()],
     }
+
+
+@app.get("/api/claims/{claim_id}", operation_id="get_claim")
+def get_claim(claim_id: str) -> dict[str, Any]:
+    """Get one claim in full with its decision, steps and payment."""
+    with engine().connect() as db:
+        return full_claim(db, claim_id)
 
 
 @app.get("/api/policies/{policy_id}", operation_id="get_policy")
@@ -377,16 +386,17 @@ def calculate_payout(claim_id: str, body: PayoutIn) -> Payout:
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
-def record_decision(claim_id: str, body: DecisionIn) -> dict[str, str]:
-    """Record the decision on a claim that has none yet."""
+def record_decision(claim_id: str, body: DecisionIn) -> dict[str, Any]:
+    """Record the decision on a claim, and accept a repeat of it as done."""
     if (body.decision == "approve") == (body.payout == 0):
         raise HTTPException(422, "An approval needs a payout and the others need none")
     with engine().begin() as db:
-        if locked_claim(db, claim_id)["decision"] is not None:
+        row = locked_claim(db, claim_id)
+        if row["decision"] is None:
+            change_claim(db, claim_id, **body.model_dump())
+        elif (row["decision"], row["payout"]) != (body.decision, body.payout):
             raise HTTPException(409, f"{claim_id} already has a decision")
-        change_claim(db, claim_id, **body.model_dump())
-        state = claim_state(claim_row(db, claim_id))
-    return {"state": state}
+        return full_claim(db, claim_id)
 
 
 @app.post("/api/claims/{claim_id}/fail", operation_id="fail_claim")
@@ -408,27 +418,33 @@ def sign_off_claim(claim_id: str, body: SignOffIn) -> dict[str, str]:
             raise HTTPException(409, f"{body.handler_id} cannot sign off")
         if claim_state(row) != "awaiting_sign_off":
             raise HTTPException(409, f"{claim_id} is not awaiting sign-off")
-        change_claim(db, claim_id, signed_off_by=body.handler_id)
+        change_claim(db, claim_id, signed_off_by=body.handler_id, signed_off_at=now())
         add_step_row(db, claim_id, "action", f"Signed off by {body.handler_id}")
-    return {"state": "decided"}
+    return {"state": "in_progress"}
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
-def pay_claim(claim_id: str, body: PayIn) -> dict[str, float]:
-    """Pay the approved payout, once, and only after sign-off when over the limit."""
+def pay_claim(claim_id: str, body: PayIn) -> dict[str, Any]:
+    """Pay the approved payout once, after any sign-off it needs; accept a repeat."""
     with engine().begin() as db:
         row = locked_claim(db, claim_id)
         if row["decision"] != "approve":
             raise HTTPException(409, f"{claim_id} is not approved")
         if round(body.amount, 2) != round(row["payout"], 2):
             raise HTTPException(409, f"The approved payout is {row['payout']:.2f}")
-        if row["payout"] > approval_limit() and row["signed_off_by"] is None:
-            raise HTTPException(409, "The payout needs a handler's sign-off first")
-        if row["paid_amount"] is not None:
-            raise HTTPException(409, f"{claim_id} is already paid")
-        db.execute(insert(payments).values(claim_id=claim_id, amount=body.amount))
-        add_step_row(db, claim_id, "action", f"Paid ${body.amount:,.2f}")
-    return {"paid": body.amount}
+        if row["paid_amount"] is None:
+            if row["payout"] > approval_limit() and row["signed_off_by"] is None:
+                raise HTTPException(409, "The payout needs a handler's sign-off first")
+            db.execute(
+                insert(payments).values(
+                    claim_id=claim_id,
+                    amount=body.amount,
+                    signed_off_by=row["signed_off_by"],
+                    signed_off_at=row["signed_off_at"],
+                )
+            )
+            add_step_row(db, claim_id, "action", f"Paid ${body.amount:,.2f}")
+        return full_claim(db, claim_id)
 
 
 def run_record(db: Connection, run_id: int) -> dict[str, Any]:
@@ -471,16 +487,16 @@ def get_latest_run() -> dict[str, Any] | None:
 
 def launch_queue(run_id: int, cap: int) -> None:
     """Run the agent on the queue."""
-    from agent.main import run_queue  # noqa: PLC0415
+    from agent.harness import run_queue  # noqa: PLC0415
 
     run_queue(run_id, cap)
 
 
 def launch_claim(claim_id: str) -> None:
     """Run the agent on one claim."""
-    from agent.main import run  # noqa: PLC0415
+    from agent.harness import work_claim  # noqa: PLC0415
 
-    run(claim_id)
+    work_claim(claim_id)
 
 
 @app.post("/api/runs/{run_id}/start", operation_id="start_run")

@@ -69,11 +69,11 @@ function Decision({
       </p>
       <p>{decision.explanation}</p>
       <p className="muted">Relied on: {decision.policy_section}</p>
-      {claim.paid_amount === null ? null : (
+      {claim.payment === null ? null : (
         <p>
-          Paid <span className="mono">{formatMoney(claim.paid_amount)}</span>
-          {claim.signed_off_by
-            ? ` after sign-off by ${claim.signed_off_by}`
+          Paid <span className="mono">{formatMoney(claim.payment.amount)}</span>
+          {claim.payment.signed_off_by
+            ? ` after sign-off by ${claim.payment.signed_off_by}`
             : ""}
         </p>
       )}

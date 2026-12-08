@@ -2,11 +2,13 @@ import json
 from typing import ClassVar
 
 from langchain_core.messages import BaseMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 
-from agent import main, runner
-from agent.runner import QueueRun, run_queue
+from agent import __main__ as cli
+from agent import harness
+from agent.harness import run_queue
 from agent.stub import StubModel
-from agent.tests.conftest import Flaky
+from agent.tests.conftest import Flaky, get, sign_off
 
 
 def new_run(backend, cap):
@@ -119,30 +121,69 @@ def test_a_claim_that_fails_after_deciding_is_never_decided_or_paid_twice(backen
     claim = backend.get("/api/claims/CLM-1001").json()
     assert claim["decision"]["payout"] == 420
     assert claim["attempts"] == 0
-    assert claim["paid_amount"] is None
+    assert claim["payment"] is None
     decisions = [s for s in claim["steps"] if s["text"].startswith("Recorded")]
     assert len(decisions) == 1
 
 
+def refusals(llm):
+    last = llm.shown[-1]
+    return [str(m.content) for m in last if getattr(m, "status", "") == "error"]
+
+
+class Recorded(Flaky):
+    """A scripted queue agent that keeps what it was shown."""
+
+    shown: ClassVar[list[list[BaseMessage]]] = []
+
+    def queue_reply(self, messages):
+        self.shown.append(list(messages))
+        return super().queue_reply(messages)
+
+
 def test_work_claim_refuses_past_the_cap_and_for_claims_not_waiting(backend):
-    state = QueueRun(new_run(backend, 1), 1, StubModel())
-    assert "approve" in state.work_claim("CLM-1001")
-    assert state.work_claim("CLM-1002") == "Refused: the cap of 1 claims is reached."
-    assert state.work_claim("CLM-1001") == "Refused: CLM-1001 is decided, not waiting."
+    script = (
+        call_tool("work_claim", claim_id="CLM-1001"),
+        call_tool("work_claim", claim_id="CLM-1002"),
+        call_tool("work_claim", claim_id="CLM-1001"),
+        call_tool("finish_run", summary="Done."),
+    )
+    Recorded.shown.clear()
+    run_queue(new_run(backend, 1), 1, Recorded(queue=script))
+    assert refusals(Recorded(queue=script)) == [
+        "Refused: the cap of 1 claims is reached.",
+        "Refused: CLM-1001 is decided, not waiting.",
+    ]
 
 
 def test_finish_run_refuses_while_waiting_claims_remain_inside_the_cap(backend):
-    run_id = new_run(backend, 2)
-    state = QueueRun(run_id, 2, StubModel())
-    state.work_claim("CLM-1001")
-    refusal = state.finish_run("Done.")
+    script = (
+        call_tool("work_claim", claim_id="CLM-1001"),
+        call_tool("finish_run", summary="Done."),
+        call_tool("work_claim", claim_id="CLM-1002"),
+        call_tool("finish_run", summary="Done."),
+    )
+    Recorded.shown.clear()
+    run_queue(new_run(backend, 2), 2, Recorded(queue=script))
+    (refusal,) = refusals(Recorded(queue=script))
     assert refusal.startswith(
         "Refused: these waiting claims are inside the cap: CLM-1002"
     )
-    assert not state.finished
-    state.work_claim("CLM-1002")
-    assert state.finish_run("Done.") == "The run is finished."
     assert latest(backend)["status"] == "complete"
+
+
+def test_an_over_limit_claim_pauses_on_its_own_thread_and_the_run_goes_on(backend):
+    run_queue(new_run(backend, 3), 3, StubModel())
+    assert latest(backend)["status"] == "complete"
+    assert states(backend)["CLM-1002"] == "awaiting_sign_off"
+    config: RunnableConfig = {
+        "configurable": {"thread_id": get(backend, "CLM-1002")["thread_id"]}
+    }
+    assert harness.claim_graph(StubModel()).get_state(config).next == ("sign_off",)
+
+    sign_off(backend, "CLM-1002")
+    harness.carry_on("CLM-1002", StubModel())
+    assert states(backend)["CLM-1002"] == "decided"
 
 
 def test_a_run_that_ends_without_a_summary_is_incomplete_with_the_missed_claims(
@@ -164,21 +205,23 @@ def test_a_run_whose_agent_breaks_is_marked_failed(backend):
 
 def test_the_run_agent_uses_the_run_instructions(backend, monkeypatch):
     prompts = []
-    real = runner.create_agent
+    real = harness.create_agent
 
     def spy(*args, **kwargs):
         prompts.append(kwargs["system_prompt"])
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(runner, "create_agent", spy)
+    monkeypatch.setattr(harness, "create_agent", spy)
     run_queue(new_run(backend, 1), 1, StubModel())
     assert prompts == [backend.get("/api/instructions").json()["run"]]
 
 
 def test_the_command_line_works_one_claim_or_the_queue(backend, monkeypatch, capsys):
     monkeypatch.setenv("UNDERCOVER_STUB", "1")
-    main.main(["CLM-1001"])
-    assert capsys.readouterr().out.strip() == "Approved $420.00."
-    main.main(["--max-claims", "2"])
+    cli.main(["CLM-1001"])
+    assert capsys.readouterr().out.strip() == (
+        "CLM-1001: approve, payout $420.00, decided."
+    )
+    cli.main(["--max-claims", "2"])
     assert capsys.readouterr().out.startswith("Run 1 complete: Worked 2 claims.")
     assert states(backend)["CLM-1002"] == "awaiting_sign_off"

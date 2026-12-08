@@ -163,17 +163,17 @@ Rewrite the queries in SQLAlchemy Core and add the database changes above. With 
 
 Build the claim graph in `harness.py` as drawn above, with decisions 5 and 7 to 10, and the Postgres checkpointer on its own pool of 4. Remove the `pay_claim` tool and the paying rules from the claim instructions. The backend gets the `payments` table, repeats that count as done, and a sign-off that records who and when but no longer pays. `carry_on` resumes a signed-off claim: `uv run -m agent CLM-…` on that claim pays it. Until Phase 6 a sign-off is picked up only this way, and live runs use the command line, so the backend still holds no checkpointer.
 
-- [ ] Stub test: a payout at or under the limit is paid by the graph, once, and the payment has no sign-off
-- [ ] Stub test: a payout over the limit pauses the graph, with the claim `awaiting_sign_off` and unpaid
-- [ ] Stub test: after a sign-off, `carry_on` pays once, and the payment records who signed off and when; a second `carry_on` changes nothing
-- [ ] Stub test: an over-limit claim worked from the queue agent pauses that claim, a fresh `carry_on` call sees the pause, and the run carries on and completes
-- [ ] Stub test: a claim that errors in the pay step keeps its decision and thread, and the next `carry_on` pays it
-- [ ] Stub test: a claim that errors before a decision starts afresh on a new thread
-- [ ] Stub test: a repeated decision or payment returns the claim; a different one is refused
-- [ ] Stub tests: refusals reach the model, a timeout is retried, the 31st model call fails the claim, a model that stops without a decision fails the claim, and every tool call is a step
-- [ ] Live, after a reseed: an over-limit claim run from the command line pauses, and the Supabase MCP server shows its checkpoints in `undercover.checkpoints`; after a sign-off with `curl`, the command line pays it
-- [ ] Live check of the instructions change: reseed, a run capped at five, and the decisions and payouts compared with Phase 1's
-- [ ] `npm run check` is green
+- [x] Stub test: a payout at or under the limit is paid by the graph, once, and the payment has no sign-off
+- [x] Stub test: a payout over the limit pauses the graph, with the claim `awaiting_sign_off` and unpaid
+- [x] Stub test: after a sign-off, `carry_on` pays once, and the payment records who signed off and when; a second `carry_on` changes nothing
+- [x] Stub test: an over-limit claim worked from the queue agent pauses that claim, a fresh `carry_on` call sees the pause, and the run carries on and completes
+- [x] Stub test: a claim that errors in the pay step keeps its decision and thread, and the next `carry_on` pays it
+- [x] Stub test: a claim that errors before a decision starts afresh on a new thread
+- [x] Stub test: a repeated decision or payment returns the claim; a different one is refused
+- [x] Stub tests: refusals reach the model, a timeout is retried, the 31st model call fails the claim, a model that stops without a decision fails the claim, and every tool call is a step
+- [x] Live, after a reseed: an over-limit claim run from the command line pauses, and the Supabase MCP server shows its checkpoints in `undercover.checkpoints`; after a sign-off with `curl`, the command line pays it
+- [x] Live check of the instructions change: reseed, a run capped at five, and the decisions and payouts compared with Phase 1's
+- [x] `npm run check` is green
 
 ## Phase 5: Work that survives a restart
 

@@ -28,6 +28,12 @@ export interface Decision {
   policy_section: string;
 }
 
+export interface Payment {
+  amount: number;
+  signed_off_by: string | null;
+  signed_off_at: string | null;
+}
+
 export interface Claim extends ClaimSummary {
   policy_id: string;
   submitted_on: string;
@@ -38,7 +44,7 @@ export interface Claim extends ClaimSummary {
   documents: { name: string; type: string; content: string }[];
   decision: Decision | null;
   signed_off_by: string | null;
-  paid_amount: number | null;
+  payment: Payment | null;
   steps: Step[];
 }
 

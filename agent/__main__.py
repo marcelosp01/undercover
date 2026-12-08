@@ -1,4 +1,4 @@
-"""The UnderCover Agent: uv run -m agent.main [CLAIM_ID] [--max-claims N]."""
+"""The UnderCover Agent: uv run -m agent [CLAIM_ID] [--max-claims N]."""
 
 import argparse
 
@@ -6,10 +6,7 @@ import truststore
 from dotenv import load_dotenv
 
 from agent.api import call
-from agent.claim import run
-from agent.runner import run_queue
-
-__all__ = ["main", "run", "run_queue"]
+from agent.harness import run_one, run_queue
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -21,7 +18,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.claim_id:
-        print(run(args.claim_id))
+        print(run_one(args.claim_id))
         return
     cap = args.max_claims or len(call("GET", "/api/claims"))
     created = call("POST", "/api/runs", {"cap": cap})

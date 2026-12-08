@@ -77,7 +77,7 @@ export const claim = (over: Partial<Claim> = {}): Claim => ({
   ],
   decision: null,
   signed_off_by: null,
-  paid_amount: null,
+  payment: null,
   steps: [],
   ...over,
 });

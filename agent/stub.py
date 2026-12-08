@@ -10,8 +10,6 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-PAYMENT_LIMIT = 1000
-
 
 def tool_call(name: str, **args: Any) -> AIMessage:  # noqa: ANN401
     """Make a reply that calls one tool."""
@@ -53,7 +51,7 @@ class StubModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
     def claim_reply(self, messages: list[BaseMessage]) -> AIMessage:
-        """Read the claim, read two sections, approve it, and pay if allowed."""
+        """Read the claim, read two sections and approve it."""
         done = [m.name for m in messages if isinstance(m, ToolMessage)]
         claim = (
             json.loads(str(results(messages, "get_claim")[0].content)) if done else {}
@@ -76,8 +74,6 @@ class StubModel(BaseChatModel):
         if len(done) < len(script):
             name, args = script[len(done)]
             return tool_call(name, **args)
-        if len(done) == len(script) and payout <= PAYMENT_LIMIT:
-            return tool_call("pay_claim", amount=payout)
         return AIMessage(content=f"Approved ${payout:,.2f}.")
 
     def queue_reply(self, messages: list[BaseMessage]) -> AIMessage:
@@ -92,9 +88,7 @@ class StubModel(BaseChatModel):
         reports = results(messages, "work_claim")
         worked = len(reports)
         more = (
-            worked < len(ids) and not str(reports[-1].content).startswith("Refused")
-            if worked
-            else bool(ids)
+            worked < len(ids) and reports[-1].status != "error" if worked else bool(ids)
         )
         last = messages[-1]
         name = last.name if isinstance(last, ToolMessage) else ""

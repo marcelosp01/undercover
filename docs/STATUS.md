@@ -1,6 +1,6 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 3 are done.
+The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 4 are done.
 
 ## What is built
 
@@ -9,7 +9,7 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
   - A failed claim goes back to waiting; a second failure makes it `needs_handler`. A claim that already has a decision is never reset.
   - Runs, to-do lists and the agent's instructions (`backend/instructions/run.md`, `claim.md`). The wording and the manual are served by section.
   - Creating a run recovers claims left in progress; a server restart marks running runs failed and recovers open claims.
-- `agent/`: the run agent (`runner.py`) works the queue through four tools: list the waiting claims, update the to-do list, work a claim and finish the run. `work_claim` enforces the cap, runs a fresh claim agent (`claim.py`) and returns one line. `finish_run` refuses while waiting claims remain inside the cap. The claim agent reads the wording and the manual by section, records a decision and pays when allowed. Every tool call is logged on the claim as a step. Retries, call limits and the stub model are in `harness.py` and `stub.py`.
+- `agent/`: the claim agent is a LangGraph graph in `harness.py` (agent, tools, decide, sign_off, pay), with progress saved after every step by the Postgres checkpointer. It pays every approval, and pauses with `interrupt()` when the backend says a payout needs sign-off. The run agent is a `create_agent` whose tools (`tools.py`) read the run from their context. `uv run -m agent CLM-...` picks up a signed-off claim.
 - `backend/payout.py`: UnderCover's payout rules, which the claim agent reaches through its `calculate_payout` tool.
 - Each claim's work is traced in Langfuse, in a session named after the claim and its thread, when the Langfuse keys are set. `start_claim` issues the thread id.
 - `dashboard/`: the queue with state counts, the run panel with the to-do list and summary, each claim in full with its steps and the sections read, sign-off and payment, and the read-only instructions.
@@ -24,7 +24,7 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
 - `uv sync` and `npm install`, then `npm run dev` starts the backend and the dashboard. The database is created on first start. With `DATABASE_URL` in `.env` it is on Supabase.
 - `npm run reseed` rebuilds our tables from `data/`, on the database in `.env`.
 - From the dashboard: Run queue with a cap, or Run agent on one waiting claim.
-- From the command line, with the backend running: `uv run -m agent.main --max-claims 5` works at most five claims; `uv run -m agent.main CLM-1001` works one; no argument works the whole queue.
+- From the command line, with the backend running: `uv run -m agent --max-claims 5` works at most five claims; `uv run -m agent CLM-1001` works one; no argument works the whole queue.
 - For a live run, reseed first and cap the run at five claims. `MODEL_NAME` overrides the default model.
 - `npm run check` runs every check.
 

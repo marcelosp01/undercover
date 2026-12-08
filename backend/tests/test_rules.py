@@ -26,23 +26,26 @@ def test_state_transitions(client):
     assert state(client, "CLM-1001") == "waiting"
     client.post("/api/claims/CLM-1001/start")
     assert state(client, "CLM-1001") == "in_progress"
-    assert decide(client, "CLM-1002", "decline", 0).json() == {"state": "decided"}
-    assert approve(client, "CLM-1003", 1250).json() == {"state": "awaiting_sign_off"}
-    assert approve(client, "CLM-1004", 200).json() == {"state": "decided"}
+    assert decide(client, "CLM-1002", "decline", 0).json()["state"] == "decided"
+    assert approve(client, "CLM-1003", 1250).json()["state"] == "awaiting_sign_off"
+    assert approve(client, "CLM-1004", 200).json()["state"] == "in_progress"
+    assert pay(client, "CLM-1004", 200).json()["state"] == "decided"
 
 
 def test_over_limit_payment_is_blocked_until_sign_off(client):
     approve(client, "CLM-1001", 1250)
     blocked = pay(client, "CLM-1001", 1250)
     assert blocked.status_code == 409
-    assert client.get("/api/claims/CLM-1001").json()["paid_amount"] is None
+    assert client.get("/api/claims/CLM-1001").json()["payment"] is None
     assert client.post(
         "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"}
-    ).json() == {"state": "decided"}
+    ).json() == {"state": "in_progress"}
     assert pay(client, "CLM-1001", 1250).status_code == 200
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["state"] == "decided"
-    assert claim["paid_amount"] == 1250
+    assert claim["payment"]["amount"] == 1250
+    assert claim["payment"]["signed_off_by"] == "HND-01"
+    assert claim["payment"]["signed_off_at"] == claim["signed_off_at"]
 
 
 def test_limit_boundary(client):
@@ -61,7 +64,7 @@ def test_payment_refusals(client):
     approve(client, "CLM-1003", 200)
     assert pay(client, "CLM-1003", 199).status_code == 409
     assert pay(client, "CLM-1003", 200).status_code == 200
-    assert pay(client, "CLM-1003", 200).status_code == 409
+    assert pay(client, "CLM-1003", 201).status_code == 409
 
 
 def test_sign_off_refusals(client):
@@ -79,6 +82,19 @@ def test_a_second_decision_is_refused(client):
     assert again.status_code == 409
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["decision"]["decision"] == "decline"
+
+
+def test_a_repeated_decision_or_payment_counts_as_done(client):
+    first = approve(client, "CLM-1001", 200).json()
+    again = approve(client, "CLM-1001", 200)
+    assert again.status_code == 200
+    assert again.json()["decision"] == first["decision"]
+    paid = pay(client, "CLM-1001", 200).json()
+    repeat = pay(client, "CLM-1001", 200)
+    assert repeat.status_code == 200
+    assert repeat.json()["payment"] == paid["payment"]
+    assert [s["text"] for s in repeat.json()["steps"]].count("Paid $200.00") == 1
+    assert approve(client, "CLM-1001", 201).status_code == 409
 
 
 def test_payout_must_match_the_decision(client):
@@ -107,7 +123,7 @@ def test_fail_claim_twice_leaves_it_for_a_handler(client):
 def test_fail_claim_keeps_an_existing_decision(client):
     approve(client, "CLM-1001", 200)
     failed = client.post("/api/claims/CLM-1001/fail", json={"reason": "crash"})
-    assert failed.json() == {"state": "decided"}
+    assert failed.json() == {"state": "in_progress"}
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["attempts"] == 0
     assert claim["decision"]["payout"] == 200
