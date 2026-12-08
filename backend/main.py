@@ -34,6 +34,7 @@ from backend.db import (
     plans,
     policies,
     ready,
+    run_claims,
     runs,
     seed,
     steps,
@@ -47,15 +48,12 @@ MAX_ATTEMPTS = 2
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Create the database if it is missing and clean up after a restart."""
+    """Create the database if it is missing.
+
+    Open claims and runs are left as they are: the agent carries on with them.
+    """
     if not ready():
         seed()
-    with engine().begin() as db:
-        db.execute(
-            update(runs).where(runs.c.status == "running").values(status="failed")
-        )
-        for claim_id in in_progress_ids(db):
-            fail(db, claim_id, "The server restarted while the claim was open")
     yield
 
 
@@ -123,12 +121,17 @@ class TodosIn(BaseModel):
     items: list[TodoIn]
 
 
+class TakeIn(BaseModel):
+    """A claim a run is about to work."""
+
+    claim_id: str
+
+
 class FinishIn(BaseModel):
     """How a run ended."""
 
     summary: str
     status: Literal["complete", "incomplete", "failed"]
-    missed: list[str]
 
 
 def fetch(table: Table, value: str) -> dict[str, Any]:
@@ -161,14 +164,6 @@ def locked_claim(db: Connection, claim_id: str) -> RowMapping:
 def change_claim(db: Connection, claim_id: str, **values: object) -> None:
     """Update the facts stored on a claim."""
     db.execute(update(claims).where(claims.c.claim_id == claim_id).values(**values))
-
-
-def in_progress_ids(db: Connection) -> list[str]:
-    """Return the ids of claims the agent has started and not finished."""
-    query = select(claims.c.claim_id).where(
-        claims.c.started, claims.c.decision.is_(None)
-    )
-    return list(db.scalars(query))
 
 
 def add_step_row(db: Connection, claim_id: str, kind: str, text: str) -> None:
@@ -269,6 +264,12 @@ def full_claim(db: Connection, claim_id: str) -> dict[str, Any]:
         "payment": payment,
         "steps": [dict(step) for step in db.execute(query).mappings()],
     }
+
+
+@app.get("/api/claims/in-progress", operation_id="list_in_progress_claims")
+def list_in_progress_claims() -> list[dict[str, Any]]:
+    """List the claims in progress, which a run carries on with first."""
+    return summaries("in_progress")
 
 
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
@@ -457,8 +458,14 @@ def run_record(db: Connection, run_id: int) -> dict[str, Any]:
         .where(todos.c.run_id == run_id)
         .order_by(todos.c.position)
     )
+    taken = (
+        select(run_claims.c.claim_id)
+        .where(run_claims.c.run_id == run_id)
+        .order_by(run_claims.c.claim_id)
+    )
     return {
         **row,
+        "claims": list(db.scalars(taken)),
         "missed": json.loads(row["missed"]),
         "todos": [dict(todo) for todo in db.execute(items).mappings()],
     }
@@ -466,15 +473,28 @@ def run_record(db: Connection, run_id: int) -> dict[str, Any]:
 
 @app.post("/api/runs", operation_id="create_run")
 def create_run(body: RunIn) -> dict[str, Any]:
-    """Create a run of the agent on the queue, recovering claims left open."""
+    """Create a run on the queue, or return the unfinished one to be finished."""
     with engine().begin() as db:
-        if db.execute(select(runs.c.id).where(runs.c.status == "running")).first():
-            raise HTTPException(409, "A run is already going")
-        for claim_id in in_progress_ids(db):
-            fail(db, claim_id, "An earlier run left the claim open")
+        unfinished = db.scalar(select(runs.c.id).where(runs.c.status == "running"))
+        if unfinished is not None:
+            return run_record(db, unfinished)
         created = db.execute(insert(runs).values(cap=body.cap))
         assert created.inserted_primary_key  # noqa: S101
         return run_record(db, created.inserted_primary_key[0])
+
+
+@app.post("/api/runs/{run_id}/claims", operation_id="take_claim")
+def take_claim(run_id: int, body: TakeIn) -> dict[str, Any]:
+    """Count a claim against a run's cap, once."""
+    with engine().begin() as db:
+        db.execute(select(runs.c.id).where(runs.c.id == run_id).with_for_update())
+        run = run_record(db, run_id)
+        claim_row(db, body.claim_id)
+        if body.claim_id not in run["claims"]:
+            if len(run["claims"]) >= run["cap"]:
+                raise HTTPException(409, f"The cap of {run['cap']} claims is reached")
+            db.execute(insert(run_claims).values(run_id=run_id, claim_id=body.claim_id))
+        return run_record(db, run_id)
 
 
 @app.get("/api/runs/latest", operation_id="get_latest_run")
@@ -485,11 +505,18 @@ def get_latest_run() -> dict[str, Any] | None:
         return None if run_id is None else run_record(db, run_id)
 
 
-def launch_queue(run_id: int, cap: int) -> None:
+@app.get("/api/runs/{run_id}", operation_id="get_run")
+def get_run(run_id: int) -> dict[str, Any]:
+    """Get a run with its claims and to-do list."""
+    with engine().connect() as db:
+        return run_record(db, run_id)
+
+
+def launch_queue(run_id: int) -> None:
     """Run the agent on the queue."""
     from agent.harness import run_queue  # noqa: PLC0415
 
-    run_queue(run_id, cap)
+    run_queue(run_id)
 
 
 def launch_claim(claim_id: str) -> None:
@@ -503,8 +530,8 @@ def launch_claim(claim_id: str) -> None:
 def start_run(run_id: int, background: BackgroundTasks) -> dict[str, str]:
     """Start the run agent on a created run in the background."""
     with engine().connect() as db:
-        cap = run_record(db, run_id)["cap"]
-    background.add_task(launch_queue, run_id, cap)
+        run_record(db, run_id)
+    background.add_task(launch_queue, run_id)
     return {"status": "started"}
 
 
@@ -527,10 +554,15 @@ def set_todos(run_id: int, body: TodosIn) -> dict[str, Any]:
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: int, body: FinishIn) -> dict[str, Any]:
-    """Save a run's summary and mark how it ended."""
-    values = {**body.model_dump(), "missed": json.dumps(body.missed)}
+    """Finish a run, refusing to call it complete with claims missed inside the cap."""
+    waiting = [claim["claim_id"] for claim in summaries("waiting")]
     with engine().begin() as db:
-        run_record(db, run_id)
+        run = run_record(db, run_id)
+        missed = waiting if len(run["claims"]) < run["cap"] else []
+        if body.status == "complete" and missed:
+            ids = ", ".join(missed)
+            raise HTTPException(409, f"These waiting claims are inside the cap: {ids}")
+        values = {**body.model_dump(), "missed": json.dumps(missed)}
         db.execute(update(runs).where(runs.c.id == run_id).values(**values))
         return run_record(db, run_id)
 

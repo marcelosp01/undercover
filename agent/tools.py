@@ -1,14 +1,14 @@
 """The tools of both agents, each a thin call to the backend, and their contexts."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from langchain.tools import ToolRuntime
-from langchain_core.tools import StructuredTool, ToolException
+from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
-from agent.api import api_tool, call
+from agent.api import ApiError, api_tool, call
 
 
 @dataclass
@@ -197,28 +197,21 @@ def report(claim_id: str, failure: str = "") -> str:
         "waiting": "back in the queue to be tried again",
         "needs_handler": "left for a handler",
     }.get(claim["state"], state)
-    return f"{claim_id}: failed ({failure}). It is {outcome}."
+    reason = f"failed ({failure})" if failure else "not decided"
+    return f"{claim_id}: {reason}. It is {outcome}."
 
 
 @dataclass
 class RunContext:
-    """One run on the queue: its cap, how to work a claim and what has been done."""
+    """One run on the queue, and how to work a claim."""
 
     run_id: int
-    cap: int
     work: Callable[[str], None]
-    worked: set[str] = field(default_factory=set)
     finished: bool = False
-
-    def missed(self) -> list[str]:
-        """Return the waiting claims the run could still have worked within its cap."""
-        if len(self.worked) >= self.cap:
-            return []
-        return [claim["claim_id"] for claim in call("GET", "/api/claims/waiting")]
 
     def finish(self, summary: str, status: str) -> None:
         """Save how the run ended."""
-        body = {"summary": summary, "status": status, "missed": self.missed()}
+        body = {"summary": summary, "status": status}
         call("POST", f"/api/runs/{self.run_id}/finish", body)
         self.finished = True
 
@@ -246,12 +239,10 @@ def update_todos(runtime: ToolRuntime[RunContext], items: list[Todo]) -> str:
 def work_claim(runtime: ToolRuntime[RunContext], claim_id: str) -> str:
     """Hand one waiting claim to a fresh helper and get back a one-line report."""
     run = runtime.context
-    if claim_id not in run.worked and len(run.worked) >= run.cap:
-        raise ToolException(f"Refused: the cap of {run.cap} claims is reached.")
     state = call("GET", f"/api/claims/{claim_id}")["state"]
     if state != "waiting":
-        raise ToolException(f"Refused: {claim_id} is {state}, not waiting.")
-    run.worked.add(claim_id)
+        raise ApiError(f"Refused: {claim_id} is {state}, not waiting.")
+    call("POST", f"/api/runs/{run.run_id}/claims", {"claim_id": claim_id})
     failure = ""
     try:
         run.work(claim_id)
@@ -262,10 +253,6 @@ def work_claim(runtime: ToolRuntime[RunContext], claim_id: str) -> str:
 
 def finish_run(runtime: ToolRuntime[RunContext], summary: str) -> str:
     """Finish the run with a short summary for the handlers."""
-    missed = runtime.context.missed()
-    if missed:
-        ids = ", ".join(missed)
-        raise ToolException(f"Refused: these waiting claims are inside the cap: {ids}.")
     runtime.context.finish(summary, "complete")
     return "The run is finished."
 

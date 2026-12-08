@@ -179,13 +179,13 @@ Build the claim graph in `harness.py` as drawn above, with decisions 5 and 7 to 
 
 Fix shortcuts 4 to 6. `carry_on` also continues a stopped claim from its last step, or starts the graph on the same thread if nothing was saved. A run first carries on every `in_progress` claim, then works the queue. `take_claim` and `finish_run` give the backend the cap and the missed-claims check. `create_run` returns a stopped run (decision 6). The backend's startup no longer fails open claims or runs.
 
-- [ ] Stub test: a claim stopped partway (`KeyboardInterrupt`) carries on with the same thread and attempts, does not repeat finished steps, and ends with one decision
-- [ ] Stub test: a stopped run is finished by the next one, within its original cap
-- [ ] Stub test: `take_claim` refuses past the cap and accepts a repeat; `finish_run` refuses `complete` with a missed claim inside the cap
-- [ ] Stub tests: the queue agent's tools read the run from the context, and the stub never reads a refusal's text
-- [ ] A backend restart leaves open claims and runs as they were
-- [ ] Live: a command-line run killed after a claim's first steps carries on with the same thread next time, attempts unchanged, one decision
-- [ ] `npm run check` is green
+- [x] Stub test: a claim stopped partway (`KeyboardInterrupt`) carries on with the same thread and attempts, does not repeat finished steps, and ends with one decision
+- [x] Stub test: a stopped run is finished by the next one, within its original cap
+- [x] Stub test: `take_claim` refuses past the cap and accepts a repeat; `finish_run` refuses `complete` with a missed claim inside the cap
+- [x] Stub tests: the queue agent's tools read the run from the context, and the stub never reads a refusal's text
+- [x] A backend restart leaves open claims and runs as they were
+- [x] Live: a command-line run killed after a claim's first steps carries on with the same thread next time, attempts unchanged, one decision
+- [x] `npm run check` is green
 
 ## Phase 6: The service and sign-off
 

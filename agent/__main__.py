@@ -20,9 +20,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.claim_id:
         print(run_one(args.claim_id))
         return
+    latest = call("GET", "/api/runs/latest")
     cap = args.max_claims or len(call("GET", "/api/claims"))
-    created = call("POST", "/api/runs", {"cap": cap})
-    run_queue(created["id"], cap)
+    run = call("POST", "/api/runs", {"cap": cap})
+    if latest and latest["id"] == run["id"]:
+        print(
+            f"Finishing run {run['id']}, stopped earlier, with its cap of {run['cap']}."
+        )
+    run_queue(run["id"])
     finished = call("GET", "/api/runs/latest")
     print(f"Run {finished['id']} {finished['status']}: {finished['summary']}")
 

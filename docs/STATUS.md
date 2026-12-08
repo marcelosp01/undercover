@@ -1,6 +1,6 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 4 are done.
+The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 5 are done.
 
 ## What is built
 
@@ -8,7 +8,7 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
   - Rules in the backend: a payout over the limit in `data/company.json` ($1,000) cannot be paid until a handler signs off; one decision and one payment per claim; a claim can only be started when waiting.
   - A failed claim goes back to waiting; a second failure makes it `needs_handler`. A claim that already has a decision is never reset.
   - Runs, to-do lists and the agent's instructions (`backend/instructions/run.md`, `claim.md`). The wording and the manual are served by section.
-  - Creating a run recovers claims left in progress; a server restart marks running runs failed and recovers open claims.
+  - A restart changes nothing: open claims and runs stay as they are. A run first carries on every claim in progress, then works the queue, and an unfinished run is finished by the next one. The backend counts a run's claims against its cap.
 - `agent/`: the claim agent is a LangGraph graph in `harness.py` (agent, tools, decide, sign_off, pay), with progress saved after every step by the Postgres checkpointer. It pays every approval, and pauses with `interrupt()` when the backend says a payout needs sign-off. The run agent is a `create_agent` whose tools (`tools.py`) read the run from their context. `uv run -m agent CLM-...` picks up a signed-off claim.
 - `backend/payout.py`: UnderCover's payout rules, which the claim agent reaches through its `calculate_payout` tool.
 - Each claim's work is traced in Langfuse, in a session named after the claim and its thread, when the Langfuse keys are set. `start_claim` issues the thread id.

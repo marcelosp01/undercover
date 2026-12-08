@@ -2,6 +2,7 @@
 
 import atexit
 import contextvars
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -47,6 +48,8 @@ from agent.tools import (
     describe,
     report,
 )
+
+logger = logging.getLogger(__name__)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
@@ -303,12 +306,40 @@ def queue_middleware(call_limit: int) -> list[AgentMiddleware[Any, Any]]:
     ]
 
 
-def run_queue(run_id: int, cap: int, llm: BaseChatModel | None = None) -> None:
-    """Run the queue agent, working at most cap claims, and save how it ended."""
+def carry_on_all(llm: BaseChatModel) -> None:
+    """Carry on every claim that was stopped or signed off while the agent was away.
+
+    One claim's problem never stops the others.
+    """
+    for claim in call("GET", "/api/claims/in-progress"):
+        try:
+            carry_on(claim["claim_id"], llm)
+        except Exception:
+            logger.exception("Could not carry on %s", claim["claim_id"])
+
+
+def run_task(run_id: int) -> str:
+    """Say what the queue agent is to do, including what a stopped run had done."""
+    run = call("GET", f"/api/runs/{run_id}")
+    task = f"Work the queue. The cap is {run['cap']} claims."
+    if run["claims"] or run["todos"]:
+        taken = " ".join(report(claim_id) for claim_id in run["claims"]) or "none."
+        todos = ", ".join(f"{t['text']} ({t['status']})" for t in run["todos"])
+        task += (
+            " This run was stopped and you are finishing it. Claims already counted "
+            f"against the cap, as they stand now: {taken} "
+            f"The to-do list so far: {todos or 'empty'}."
+        )
+    return task
+
+
+def run_queue(run_id: int, llm: BaseChatModel | None = None) -> None:
+    """Carry on what was left, then run the queue agent and save how the run ended."""
     queue_llm = llm or default_llm()
-    context = RunContext(run_id, cap, partial(work_claim, llm=queue_llm))
-    limit = CALLS_PER_CLAIM * cap + 20
+    context = RunContext(run_id, partial(work_claim, llm=queue_llm))
     try:
+        carry_on_all(queue_llm)
+        limit = CALLS_PER_CLAIM * call("GET", f"/api/runs/{run_id}")["cap"] + 20
         agent = create_agent(
             queue_llm,
             tools=RUN_TOOLS,
@@ -316,9 +347,8 @@ def run_queue(run_id: int, cap: int, llm: BaseChatModel | None = None) -> None:
             context_schema=RunContext,
             middleware=queue_middleware(limit),
         )
-        task = f"Work the queue. The cap is {cap} claims."
         agent.invoke(
-            {"messages": [{"role": "user", "content": task}]},
+            {"messages": [{"role": "user", "content": run_task(run_id)}]},
             context=context,
             config={"recursion_limit": limit * 2 + 10},
         )
