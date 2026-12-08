@@ -14,7 +14,7 @@ SCHEMA = """
 CREATE TABLE claims (
     claim_id TEXT PRIMARY KEY, data TEXT NOT NULL,
     started INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
-    needs_handler INTEGER NOT NULL DEFAULT 0,
+    needs_handler INTEGER NOT NULL DEFAULT 0, thread_id TEXT,
     decision TEXT, payout REAL, explanation TEXT, policy_section TEXT,
     signed_off_by TEXT, paid_amount REAL);
 CREATE TABLE policies (policy_id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -37,7 +37,7 @@ CREATE TABLE todos (
 
 CLAIM_COLUMNS = (
     "claim_id, data, started, attempts, needs_handler, decision, payout, "
-    "explanation, policy_section, signed_off_by, paid_amount"
+    "explanation, policy_section, signed_off_by, paid_amount, thread_id"
 )
 
 

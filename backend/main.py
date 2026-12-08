@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -240,6 +241,7 @@ def get_claim(claim_id: str) -> dict[str, Any]:
         **json.loads(row["data"]),
         "state": claim_state(row),
         "attempts": row["attempts"],
+        "thread_id": row["thread_id"],
         "decision": decision,
         "signed_off_by": row["signed_off_by"],
         "paid_amount": row["paid_amount"],
@@ -326,18 +328,19 @@ def get_instructions() -> dict[str, str]:
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str) -> dict[str, str]:
-    """Mark a waiting claim as in progress."""
+    """Mark a waiting claim as in progress, on a new thread of work."""
+    thread_id = f"{claim_id}-{uuid4().hex[:8]}"
     with closing(connect()) as connection, connection:
         claim_row(connection, claim_id)
         started = connection.execute(
-            "UPDATE claims SET started = 1 WHERE claim_id = ? AND started = 0 "
-            "AND decision IS NULL AND needs_handler = 0",
-            (claim_id,),
+            "UPDATE claims SET started = 1, thread_id = ? WHERE claim_id = ? "
+            "AND started = 0 AND decision IS NULL AND needs_handler = 0",
+            (thread_id, claim_id),
         )
         if started.rowcount == 0:
             raise HTTPException(409, f"{claim_id} is not waiting")
         add_step_row(connection, claim_id, "action", "Started the claim")
-    return {"state": "in_progress"}
+    return {"state": "in_progress", "thread_id": thread_id}
 
 
 @app.post("/api/claims/{claim_id}/steps", operation_id="add_step")

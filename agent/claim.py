@@ -4,7 +4,7 @@ from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
 
 from agent.api import call
-from agent.harness import StepLog, middleware
+from agent.harness import StepLog, middleware, tracing
 from agent.models import default_llm
 from agent.tools import CLAIM_TOOLS, ClaimContext
 
@@ -25,16 +25,14 @@ def run(claim_id: str, llm: BaseChatModel | None = None) -> str:
         context_schema=ClaimContext,
         middleware=middleware(CALL_LIMIT),
     )
-    call("POST", f"/api/claims/{claim_id}/start")
+    thread_id = call("POST", f"/api/claims/{claim_id}/start")["thread_id"]
     try:
-        result = agent.invoke(
-            {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
-            context=ClaimContext(claim_id),
-            config={
-                "callbacks": [StepLog(claim_id)],
-                "recursion_limit": CALL_LIMIT * 2 + 10,
-            },
-        )
+        with tracing(thread_id, StepLog(claim_id)) as config:
+            result = agent.invoke(
+                {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
+                context=ClaimContext(claim_id),
+                config={**config, "recursion_limit": CALL_LIMIT * 2 + 10},
+            )
         if call("GET", f"/api/claims/{claim_id}")["decision"] is None:
             raise RuntimeError("The agent finished without recording a decision")
     except Exception as error:

@@ -20,7 +20,7 @@ class ClaimContext:
 def get_claim(runtime: ToolRuntime[ClaimContext]) -> dict[str, Any]:
     """Get the claim: the story, the items claimed and every document."""
     claim = call("GET", f"/api/claims/{runtime.context.claim_id}")
-    return {key: claim[key] for key in claim if key != "steps"}
+    return {key: claim[key] for key in claim if key not in ("steps", "thread_id")}
 
 
 def get_policy(policy_id: str) -> dict[str, Any]:

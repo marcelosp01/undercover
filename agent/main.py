@@ -2,6 +2,7 @@
 
 import argparse
 
+import truststore
 from dotenv import load_dotenv
 
 from agent.api import call
@@ -30,5 +31,6 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    truststore.inject_into_ssl()
     load_dotenv(override=True)
     main()

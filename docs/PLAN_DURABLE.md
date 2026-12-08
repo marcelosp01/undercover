@@ -142,10 +142,10 @@ Two things found on this machine before building:
 - HTTPS to Langfuse fails Python's certificate check but passes with Windows' certificates, so the agent's entry points call `truststore.inject_into_ssl()`, and `truststore` joins the dependencies.
 - Langfuse Cloud removed `GET /api/public/traces`, so the checks read `api.observations.get_many(session_id=...)` and allow a few minutes for new data.
 
-- [ ] Tests: with no keys, no handler is attached; with keys, the config carries the thread id as the session
-- [ ] A failed claim's next attempt gets a different thread id
-- [ ] After a reseed, one live claim run appears in Langfuse's API under its session id
-- [ ] `npm run check` is green
+- [x] Tests: with no keys, no handler is attached; with keys, the config carries the thread id as the session
+- [x] A failed claim's next attempt gets a different thread id
+- [x] After a reseed, one live claim run appears in Langfuse's API under its session id
+- [x] `npm run check` is green
 
 ## Phase 3: Supabase
 

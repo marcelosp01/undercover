@@ -1,6 +1,6 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phase 1 is done.
+The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 and 2 are done.
 
 ## What is built
 
@@ -11,6 +11,7 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
   - Creating a run recovers claims left in progress; a server restart marks running runs failed and recovers open claims.
 - `agent/`: the run agent (`runner.py`) works the queue through four tools: list the waiting claims, update the to-do list, work a claim and finish the run. `work_claim` enforces the cap, runs a fresh claim agent (`claim.py`) and returns one line. `finish_run` refuses while waiting claims remain inside the cap. The claim agent reads the wording and the manual by section, records a decision and pays when allowed. Every tool call is logged on the claim as a step. Retries, call limits and the stub model are in `harness.py` and `stub.py`.
 - `backend/payout.py`: UnderCover's payout rules, which the claim agent reaches through its `calculate_payout` tool.
+- Each claim's work is traced in Langfuse, in a session named after the claim and its thread, when the Langfuse keys are set. `start_claim` issues the thread id.
 - `dashboard/`: the queue with state counts, the run panel with the to-do list and summary, each claim in full with its steps and the sections read, sign-off and payment, and the read-only instructions.
 - `e2e/`: Playwright tests of the queue, a claim, the instructions, a capped run, sign-off and a single-claim run.
 

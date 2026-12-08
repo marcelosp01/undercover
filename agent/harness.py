@@ -1,5 +1,8 @@
-"""What both agents share: retries, call limits and the step log."""
+"""What both agents share: retries, call limits, the step log and tracing."""
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +14,9 @@ from langchain.agents.middleware import (
     ToolRetryMiddleware,
 )
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.runnables import RunnableConfig
+from langfuse import get_client
+from langfuse.langchain import CallbackHandler
 
 from agent.api import call
 
@@ -32,6 +38,26 @@ def middleware(call_limit: int) -> list[AgentMiddleware[Any, Any]]:
         ),
         ModelCallLimitMiddleware(run_limit=call_limit, exit_behavior="error"),
     ]
+
+
+@contextmanager
+def tracing(
+    thread_id: str, *callbacks: BaseCallbackHandler
+) -> Iterator[RunnableConfig]:
+    """Give the config for work on a claim, traced in the thread's Langfuse session.
+
+    Nothing is traced without the Langfuse keys.
+    """
+    if not os.getenv("LANGFUSE_PUBLIC_KEY"):
+        yield {"callbacks": [*callbacks]}
+        return
+    try:
+        yield {
+            "callbacks": [*callbacks, CallbackHandler()],
+            "metadata": {"langfuse_session_id": thread_id},
+        }
+    finally:
+        get_client().flush()
 
 
 def describe(tool: str, args: dict[str, Any]) -> tuple[str, str] | None:
