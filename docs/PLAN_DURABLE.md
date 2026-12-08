@@ -210,13 +210,13 @@ The end-to-end tests start the real service on port 8003 with the stub model and
 
 Live runs use the real model, so reseed first and cap at five claims. I expect a few cents of OpenRouter spend across the plan. Update `docs/SPEC.md` (only the section on working the queue), `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md`.
 
-- [ ] A run capped at five works five claims, and one over the limit waits for sign-off
-- [ ] Signed off through the Playwright MCP server, it shows as paid within five seconds with the handler and time
-- [ ] A run killed after a claim's first steps carries on with the same thread, attempts unchanged, one decision
-- [ ] During the live run, the Supabase MCP server counts no more than 12 connections for user `postgres` in `pg_stat_activity`
-- [ ] Langfuse's API shows traces from before and after the sign-off in the held claim's session
-- [ ] The four documents describe the product as it now is
-- [ ] The whole build is reviewed against `docs/CODE_STANDARDS.md`, and `npm run check` is green
+- [x] A run capped at five works five claims, and one over the limit waits for sign-off
+- [x] Signed off through the Playwright MCP server, it shows as paid within five seconds with the handler and time
+- [x] A run killed after a claim's first steps carries on with the same thread, attempts unchanged, one decision
+- [x] During the live run, the Supabase MCP server counts no more than 12 connections for user `postgres` in `pg_stat_activity`
+- [x] Langfuse's API shows traces from before and after the sign-off in the held claim's session
+- [x] The four documents describe the product as it now is
+- [x] The whole build is reviewed against `docs/CODE_STANDARDS.md`, and `npm run check` is green
 
 ## Open questions for you
 

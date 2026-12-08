@@ -30,6 +30,8 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - One run works the whole queue: the agent chooses the order, hands each claim to a fresh helper, and finishes with a short summary for the handlers.
 - A run can be capped at a number of claims, with the rest left waiting. A single named claim can also be run.
 - A problem with one claim never stops the run. A claim that fails before it is decided goes back in the queue and is tried again. A claim that fails twice is left for a handler.
+- When a handler signs off, the agent picks the claim back up and pays it. The claim shows as in progress until it is paid.
+- Work survives a restart. A stopped claim carries on from where it got to, which is not a new attempt, and a stopped run is finished by the next one, within its cap.
 - No claim is ever decided or paid twice.
 - Before it finishes, the agent checks that it has not missed a waiting claim within its cap.
 

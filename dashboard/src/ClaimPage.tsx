@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   getClaim,
   getCustomer,
@@ -23,14 +23,22 @@ interface Bundle {
   handlers: Handler[];
 }
 
-const loadBundle = (id: string) => async (): Promise<Bundle> => {
-  const claim = await getClaim(id);
-  const [policy, customer, handlers] = await Promise.all([
+const loadRest = (claim: Claim) =>
+  Promise.all([
     getPolicy(claim.policy_id),
     getCustomer(claim.customer_id),
     listHandlers(),
   ]);
-  return { claim, policy, customer, handlers };
+
+// The policy, customer and handlers do not change, so a refresh reads only the claim.
+const bundleLoader = (id: string) => {
+  let rest: ReturnType<typeof loadRest> | undefined;
+  return async (): Promise<Bundle> => {
+    const claim = await getClaim(id);
+    rest ??= loadRest(claim);
+    const [policy, customer, handlers] = await rest;
+    return { claim, policy, customer, handlers };
+  };
 };
 
 function signedOff(
@@ -122,11 +130,8 @@ export function ClaimPage({ id }: Readonly<{ id: string }>) {
       (claim.state === "waiting" && pending.current === claim.attempts)
     );
   };
-  const {
-    data,
-    error: loadError,
-    reload,
-  } = useLoad(loadBundle(id), keepFresh, id);
+  const load = useMemo(() => bundleLoader(id), [id]);
+  const { data, error: loadError, reload } = useLoad(load, keepFresh, id);
   if (loadError) return <p className="alert">{loadError}</p>;
   if (!data) return <p className="muted">Loading</p>;
   const { claim, policy, customer, handlers } = data;

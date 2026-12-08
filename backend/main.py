@@ -23,6 +23,7 @@ from sqlalchemy import (
 from backend import agent_service, documents
 from backend.db import (
     approval_limit,
+    autocommit,
     claim_query,
     claim_state,
     claims,
@@ -137,7 +138,7 @@ class FinishIn(BaseModel):
 def fetch(table: Table, value: str) -> dict[str, Any]:
     """Return one stored record, or raise a 404."""
     key = table.primary_key.columns.values()[0]
-    with engine().connect() as db:
+    with autocommit() as db:
         data = db.scalar(select(table.c.data).where(key == value))
     if data is None:
         raise HTTPException(404, f"{value} not found")
@@ -211,7 +212,7 @@ def health() -> dict[str, str]:
 
 def summaries(where: str = "") -> list[dict[str, Any]]:
     """Return the claim summaries, in order, for the claims that match where."""
-    with engine().connect() as db:
+    with autocommit() as db:
         names = {
             row.customer_id: json.loads(row.data)["name"]
             for row in db.execute(select(customers))
@@ -275,7 +276,7 @@ def list_in_progress_claims() -> list[dict[str, Any]]:
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str) -> dict[str, Any]:
     """Get one claim in full with its decision, steps and payment."""
-    with engine().connect() as db:
+    with autocommit() as db:
         return full_claim(db, claim_id)
 
 
@@ -302,7 +303,7 @@ def get_customer(customer_id: str) -> dict[str, Any]:
 @app.get("/api/handlers", operation_id="list_handlers")
 def list_handlers() -> list[dict[str, Any]]:
     """List the claims handlers."""
-    with engine().connect() as db:
+    with autocommit() as db:
         query = select(handlers.c.data).order_by(handlers.c.handler_id)
         return [json.loads(data) for data in db.scalars(query)]
 
@@ -371,7 +372,7 @@ def start_claim(claim_id: str) -> dict[str, str]:
 @app.post("/api/claims/{claim_id}/steps", operation_id="add_step")
 def add_step(claim_id: str, step: StepIn) -> dict[str, str]:
     """Log a step on a claim."""
-    with engine().begin() as db:
+    with autocommit() as db:
         claim_row(db, claim_id)
         add_step_row(db, claim_id, step.kind, step.text)
     return {"text": step.text}
@@ -380,7 +381,7 @@ def add_step(claim_id: str, step: StepIn) -> dict[str, str]:
 @app.post("/api/claims/{claim_id}/payout", operation_id="calculate_payout")
 def calculate_payout(claim_id: str, body: PayoutIn) -> Payout:
     """Work out the payout on a claim with UnderCover's payout rules."""
-    with engine().connect() as db:
+    with autocommit() as db:
         claim = json.loads(claim_row(db, claim_id)["data"])
     policy = fetch(policies, claim["policy_id"])
     return work_out_payout(policy, body.benefit, body.lines, body.paid_by_others)
@@ -397,7 +398,7 @@ def record_decision(claim_id: str, body: DecisionIn) -> dict[str, Any]:
             change_claim(db, claim_id, **body.model_dump())
         elif (row["decision"], row["payout"]) != (body.decision, body.payout):
             raise HTTPException(409, f"{claim_id} already has a decision")
-        return full_claim(db, claim_id)
+    return get_claim(claim_id)
 
 
 @app.post("/api/claims/{claim_id}/fail", operation_id="fail_claim")
@@ -448,7 +449,7 @@ def pay_claim(claim_id: str, body: PayIn) -> dict[str, Any]:
                 )
             )
             add_step_row(db, claim_id, "action", f"Paid ${body.amount:,.2f}")
-        return full_claim(db, claim_id)
+    return get_claim(claim_id)
 
 
 def run_record(db: Connection, run_id: int) -> dict[str, Any]:
@@ -503,7 +504,7 @@ def take_claim(run_id: int, body: TakeIn) -> dict[str, Any]:
 @app.get("/api/runs/latest", operation_id="get_latest_run")
 def get_latest_run() -> dict[str, Any] | None:
     """Get the current or most recent run with its to-do list, or null."""
-    with engine().connect() as db:
+    with autocommit() as db:
         run_id = db.scalar(select(func.max(runs.c.id)))
         return None if run_id is None else run_record(db, run_id)
 
@@ -511,7 +512,7 @@ def get_latest_run() -> dict[str, Any] | None:
 @app.get("/api/runs/{run_id}", operation_id="get_run")
 def get_run(run_id: int) -> dict[str, Any]:
     """Get a run with its claims and to-do list."""
-    with engine().connect() as db:
+    with autocommit() as db:
         return run_record(db, run_id)
 
 
@@ -524,7 +525,7 @@ def get_agent_status() -> dict[str, bool]:
 @app.post("/api/runs/{run_id}/start", operation_id="start_run")
 def start_run(run_id: int) -> dict[str, str]:
     """Ask the agent to work the queue for a run."""
-    with engine().connect() as db:
+    with autocommit() as db:
         run_record(db, run_id)
     return agent_service.start(f"/runs/{run_id}")
 
@@ -564,7 +565,7 @@ def finish_run(run_id: int, body: FinishIn) -> dict[str, Any]:
 @app.post("/api/claims/{claim_id}/run", operation_id="run_claim")
 def run_claim(claim_id: str) -> dict[str, str]:
     """Ask the agent to work one waiting claim."""
-    with engine().connect() as db:
+    with autocommit() as db:
         if claim_state(claim_row(db, claim_id)) != "waiting":
             raise HTTPException(409, f"{claim_id} is not waiting")
     return agent_service.start(f"/claims/{claim_id}/run")

@@ -1,6 +1,6 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 6 are done.
+The pilot, the harness (`docs/PLAN_HARNESS.md`) and durable state (`docs/PLAN_DURABLE.md`) are built.
 
 ## What is built
 
@@ -18,17 +18,28 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
 
 ## API
 
-`GET /api/claims`, `/api/claims/waiting`, `/api/claims/{id}`, `/api/policies/{id}`, `/api/plans/{plan}`, `/api/customers/{id}`, `/api/handlers`, `/api/policy-wording[/{n}]`, `/api/claims-manual[/{n}]`, `/api/instructions`, `/api/runs/latest`. Writes: `POST /api/claims/{id}/payout`, `/start`, `/steps`, `/decision`, `/fail`, `/sign-off`, `/payment`, `/run`; `POST /api/runs`, `POST /api/runs/{id}/start`, `PUT /api/runs/{id}/todos`, `POST /api/runs/{id}/finish`. See `/docs` on the running backend.
+`GET /api/claims`, `/api/claims/waiting`, `/api/claims/{id}`, `/api/policies/{id}`, `/api/plans/{plan}`, `/api/customers/{id}`, `/api/handlers`, `/api/policy-wording[/{n}]`, `/api/claims-manual[/{n}]`, `/api/instructions`, `/api/claims/in-progress`, `/api/runs/latest`, `/api/runs/{id}`, `/api/agent`. Writes: `POST /api/claims/{id}/payout`, `/start`, `/steps`, `/decision`, `/fail`, `/sign-off`, `/payment`, `/run`; `POST /api/runs`, `POST /api/runs/{id}/start`, `POST /api/runs/{id}/claims`, `PUT /api/runs/{id}/todos`, `POST /api/runs/{id}/finish`. See `/docs` on the running backend.
 
 ## How to run it
 
-- `uv sync` and `npm install`, then `npm run dev` starts the backend and the dashboard. The database is created on first start. With `DATABASE_URL` in `.env` it is on Supabase.
+- `uv sync` and `npm install`, then `npm run dev` starts the backend, the agent's service and the dashboard. The agent's service does not reload on a change: restart `npm run dev` after editing `agent/`. The database is created on first start. With `DATABASE_URL` in `.env` it is on Supabase.
 - `npm run reseed` rebuilds our tables from `data/`, on the database in `.env`.
 - From the dashboard: Run queue with a cap, or Run agent on one waiting claim.
-- From the command line, with the backend running: `uv run -m agent --max-claims 5` works at most five claims; `uv run -m agent CLM-1001` works one; no argument works the whole queue.
+- From the command line, with the backend running: `uv run -m agent --max-claims 5` works at most five claims; `uv run -m agent CLM-1001` works one, or picks it up after a sign-off; no argument works the whole queue. It first carries on claims that were stopped or signed off, and refuses to start while the agent's service is working.
 - For a live run, reseed first and cap the run at five claims. `MODEL_NAME` overrides the default model.
 - `npm run check` runs every check.
 
 ## Checked live
 
-After reseeding, a run capped at five claims on the default model worked five claims (three approved, one declined, one referred), filled in and ticked off its to-do list, and left the other 20 waiting.
+On 2026-12-08, on Supabase with the default model, reseeding first:
+
+- A run capped at five decided five claims and left 20 waiting. CLM-1003 ($3,750) waited for sign-off.
+- Signed off in the dashboard, it showed as paid after 4.7 seconds, with the handler and time.
+- A command-line run killed partway through a claim was finished by the next one: same thread, no extra attempt, one decision and one payment.
+- 11 database connections for user `postgres`, and traces from before and after the sign-off in the claim's Langfuse session.
+
+## Known limits
+
+- Supabase is in us-east-1, about 170 ms away from this machine for each round trip. A claim page takes about half a second, and sign-off to paid is close to the five-second target.
+- Stopped and signed-off claims carry on when a run starts or a sign-off arrives, not when the service starts.
+- A command-line run and the dashboard are not locked against each other: the command line checks that the service is idle only as it starts.

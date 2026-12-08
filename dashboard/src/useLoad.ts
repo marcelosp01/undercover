@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const POLL_MS = 2000;
+export const POLL_MS = 1000;
 
 export interface Loaded<T> {
   data: T | null;
@@ -8,7 +8,7 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-/** Load data, and load it again every two seconds while keepFresh says so. */
+/** Load data, and load it again every second while keepFresh says so. */
 export function useLoad<T>(
   load: () => Promise<T>,
   keepFresh: (data: T) => boolean,

@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     Column,
+    Connection,
     Engine,
     Float,
     Integer,
@@ -31,6 +32,9 @@ from sqlalchemy import (
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 SCHEMA = "undercover"
 POOL_SIZE = 4
+# Keep idle connections alive instead of testing one before each use, which would
+# cost a round trip to the database on every request.
+KEEPALIVE = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10}
 
 metadata = MetaData()
 
@@ -128,14 +132,22 @@ def engine_for(url: str) -> Engine:
         make_url(url).set(drivername="postgresql+psycopg"),
         pool_size=POOL_SIZE,
         max_overflow=0,
-        pool_pre_ping=True,
-        connect_args={"options": f"-c search_path={SCHEMA}"},
+        pool_recycle=1800,
+        connect_args={"options": f"-c search_path={SCHEMA}", **KEEPALIVE},
     )
 
 
 def engine() -> Engine:
     """Return the engine: Postgres when DATABASE_URL is set, otherwise SQLite."""
     return engine_for(os.getenv("DATABASE_URL") or f"sqlite:///{db_path()}")
+
+
+def autocommit() -> Connection:
+    """Connect without a transaction, for reads and single writes.
+
+    A transaction costs two extra round trips to the database.
+    """
+    return engine().connect().execution_options(isolation_level="AUTOCOMMIT")
 
 
 def load(name: str) -> Any:  # noqa: ANN401

@@ -106,4 +106,5 @@ def test_postgres_gets_a_small_pool_in_its_own_schema(monkeypatch):
     assert url.drivername == "postgresql+psycopg"
     assert options["pool_size"] == 4
     assert options["max_overflow"] == 0
-    assert options["connect_args"] == {"options": "-c search_path=undercover"}
+    assert options["connect_args"]["options"] == "-c search_path=undercover"
+    assert options["connect_args"]["keepalives"] == 1

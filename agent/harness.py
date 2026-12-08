@@ -99,8 +99,11 @@ def checkpointer() -> BaseCheckpointSaver[str]:
             "prepare_threshold": 0,
             "row_factory": dict_row,
             "options": f"-c search_path={SCHEMA}",
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
         },
-        check=cast("Any", ConnectionPool.check_connection),
+        max_lifetime=1800,
         open=True,
     )
     atexit.register(pool.close)
