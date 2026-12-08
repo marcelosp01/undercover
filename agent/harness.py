@@ -4,6 +4,8 @@ import atexit
 import contextvars
 import logging
 import os
+import threading
+from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache, partial
@@ -262,13 +264,19 @@ def run_graph(claim_id: str, llm: BaseChatModel | None) -> None:
         raise
 
 
+claim_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
 def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> None:
     """Carry on with a claim that was stopped or signed off.
 
     The graph runs in a context of its own: called from the queue agent's tool, it
     would otherwise become part of the queue agent's graph, and pause that too.
+    One thread works a claim at a time, so a sign-off that arrives before the graph
+    has paused waits for it.
     """
-    contextvars.Context().run(run_graph, claim_id, llm)
+    with claim_locks[claim_id]:
+        contextvars.Context().run(run_graph, claim_id, llm)
 
 
 def work_claim(claim_id: str, llm: BaseChatModel | None = None) -> None:

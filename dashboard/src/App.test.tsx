@@ -11,6 +11,7 @@ afterEach(() => {
 });
 
 const routes = {
+  "GET /api/agent": { up: true, working: false },
   "GET /api/claims": [summary("CLM-1001", "waiting")],
   "GET /api/runs/latest": run(),
   "GET /api/instructions": { run: "Run the queue.", claim: "Work a claim." },

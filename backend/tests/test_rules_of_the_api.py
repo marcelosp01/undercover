@@ -41,7 +41,7 @@ def test_every_operation_has_an_id_a_one_line_docstring_and_no_optional_inputs()
         if body:
             schema = body["content"]["application/json"]["schema"]
             assert not optional_properties(schema), (path, method)
-    assert seen == 29
+    assert seen == 30
 
 
 def test_nothing_in_the_product_opens_the_answer_key():

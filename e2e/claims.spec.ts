@@ -51,9 +51,12 @@ test("a payout over $1,000 waits for sign-off, then is paid", async ({
   await expect(
     page.getByText("Read claims manual section 9").first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Sign off and pay" }).click();
+  await page.getByRole("button", { name: "Sign off" }).click();
+  // Only the agent's service can pay it, so the payment shows the sign-off arrived.
   await expect(page.locator("h1 .chip")).toHaveText("Decided");
-  await expect(page.getByText("Paid $1,150.00 after sign-off")).toBeVisible();
+  await expect(
+    page.getByText("Paid $1,150.00 after sign-off by Dana Whitfield"),
+  ).toBeVisible();
 });
 
 test("the agent can be run on one claim", async ({ page }) => {

@@ -7,6 +7,13 @@ const money = new Intl.NumberFormat("en-US", {
 
 export const formatMoney = (amount: number) => money.format(amount);
 
+const time = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+export const formatTime = (at: string) => time.format(new Date(at));
+
 export const STATES: ClaimState[] = [
   "waiting",
   "in_progress",

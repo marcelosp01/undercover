@@ -1,6 +1,6 @@
 # Status
 
-The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 5 are done.
+The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is being built (`docs/PLAN_DURABLE.md`): phases 1 to 6 are done.
 
 ## What is built
 
@@ -12,6 +12,7 @@ The pilot and the harness are built (`docs/PLAN_HARNESS.md`). Durable state is b
 - `agent/`: the claim agent is a LangGraph graph in `harness.py` (agent, tools, decide, sign_off, pay), with progress saved after every step by the Postgres checkpointer. It pays every approval, and pauses with `interrupt()` when the backend says a payout needs sign-off. The run agent is a `create_agent` whose tools (`tools.py`) read the run from their context. `uv run -m agent CLM-...` picks up a signed-off claim.
 - `backend/payout.py`: UnderCover's payout rules, which the claim agent reaches through its `calculate_payout` tool.
 - Each claim's work is traced in Langfuse, in a session named after the claim and its thread, when the Langfuse keys are set. `start_claim` issues the thread id.
+- `agent/service.py`: the agent's web service, which `npm run dev` starts on `UNDERCOVER_AGENT` (port 8002). The backend asks it to run the queue or a claim, and to pick a claim up after a sign-off. If it is not running, the sign-off stands and the next run pays.
 - `dashboard/`: the queue with state counts, the run panel with the to-do list and summary, each claim in full with its steps and the sections read, sign-off and payment, and the read-only instructions.
 - `e2e/`: Playwright tests of the queue, a claim, the instructions, a capped run, sign-off and a single-claim run.
 

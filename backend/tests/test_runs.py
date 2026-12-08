@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from backend import main
 from backend.main import app
+from backend.tests.conftest import approve
 
 
 def test_run_lifecycle_and_todos(client):
@@ -85,23 +85,46 @@ def test_a_backend_restart_leaves_open_claims_and_runs_as_they_were(client):
     assert [c["claim_id"] for c in waiting] == ["CLM-1001"]
 
 
-def test_start_run_and_run_claim_launch_the_agent(client, monkeypatch):
-    launched = []
-    monkeypatch.setattr(main, "launch_queue", lambda *args: launched.append(args))
-    monkeypatch.setattr(main, "launch_claim", lambda *args: launched.append(args))
+def test_start_run_and_run_claim_go_to_the_agent(client, agent):
     run = client.post("/api/runs", json={"cap": 3}).json()
     assert client.post(f"/api/runs/{run['id']}/start").json() == {"status": "started"}
     assert client.post("/api/claims/CLM-1001/run").status_code == 200
-    assert launched == [(run["id"],), ("CLM-1001",)]
+    assert agent.asked == [f"/runs/{run['id']}", "/claims/CLM-1001/run"]
     client.post("/api/claims/CLM-1002/start")
     assert client.post("/api/claims/CLM-1002/run").status_code == 409
     assert client.post("/api/runs/99/start").status_code == 404
 
 
-def test_launchers_call_the_agent(monkeypatch):
-    calls = []
-    monkeypatch.setattr("agent.harness.run_queue", lambda *args: calls.append(args))
-    monkeypatch.setattr("agent.harness.work_claim", lambda *args: calls.append(args))
-    main.launch_queue(1)
-    main.launch_claim("CLM-1001")
-    assert calls == [(1,), ("CLM-1001",)]
+def test_the_agent_refusing_or_being_down_is_reported(client, agent):
+    run = client.post("/api/runs", json={"cap": 3}).json()
+    agent.status = 409
+    refused = client.post(f"/api/runs/{run['id']}/start")
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "A run is already going",
+    )
+    agent.down = True
+    assert client.post("/api/claims/CLM-1001/run").status_code == 503
+
+
+def test_the_agents_status_is_up_working_or_down(client, agent):
+    assert client.get("/api/agent").json() == {"up": True, "working": False}
+    agent.working = True
+    assert client.get("/api/agent").json() == {"up": True, "working": True}
+    agent.down = True
+    assert client.get("/api/agent").json() == {"up": False, "working": False}
+
+
+def test_a_sign_off_is_saved_and_then_sent_to_the_agent(client, agent):
+    approve(client, "CLM-1001", 1250)
+    client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
+    assert agent.asked == ["/claims/CLM-1001/resume"]
+
+
+def test_a_sign_off_stands_when_the_agent_cannot_be_reached(client, agent):
+    approve(client, "CLM-1001", 1250)
+    agent.down = True
+    url = "/api/claims/CLM-1001/sign-off"
+    assert client.post(url, json={"handler_id": "HND-01"}).status_code == 200
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert (claim["signed_off_by"], claim["state"]) == ("HND-01", "in_progress")

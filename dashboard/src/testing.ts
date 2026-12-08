@@ -137,3 +137,5 @@ export const claimRoutes = (c: Claim): Record<string, Route> => ({
   "GET /api/customers/CUS-3001": customer,
   "GET /api/handlers": handlers,
 });
+
+export const idle = { up: true, working: false };

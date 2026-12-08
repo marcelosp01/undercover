@@ -97,6 +97,11 @@ export interface Run {
   todos: Todo[];
 }
 
+export interface AgentStatus {
+  up: boolean;
+  working: boolean;
+}
+
 export interface Instructions {
   run: string;
   claim: string;
@@ -131,6 +136,7 @@ export const getPolicy = (id: string) => get<Policy>(`/api/policies/${id}`);
 export const getCustomer = (id: string) =>
   get<Customer>(`/api/customers/${id}`);
 export const listHandlers = () => get<Handler[]>("/api/handlers");
+export const getAgentStatus = () => get<AgentStatus>("/api/agent");
 export const getInstructions = () => get<Instructions>("/api/instructions");
 
 export async function getLatestRun(): Promise<Run | null> {
@@ -149,14 +155,6 @@ export async function runClaim(id: string): Promise<void> {
   await send("POST", `/api/claims/${id}/run`);
 }
 
-export async function signOffAndPay(
-  claim: Claim,
-  handlerId: string,
-): Promise<void> {
-  await send("POST", `/api/claims/${claim.claim_id}/sign-off`, {
-    handler_id: handlerId,
-  });
-  await send("POST", `/api/claims/${claim.claim_id}/payment`, {
-    amount: claim.decision?.payout ?? 0,
-  });
+export async function signOff(id: string, handlerId: string): Promise<void> {
+  await send("POST", `/api/claims/${id}/sign-off`, { handler_id: handlerId });
 }

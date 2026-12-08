@@ -20,7 +20,7 @@ from sqlalchemy import (
     update,
 )
 
-from backend import documents
+from backend import agent_service, documents
 from backend.db import (
     approval_limit,
     claim_query,
@@ -408,7 +408,9 @@ def fail_claim(claim_id: str, body: FailIn) -> dict[str, str]:
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(claim_id: str, body: SignOffIn) -> dict[str, str]:
+def sign_off_claim(
+    claim_id: str, body: SignOffIn, background: BackgroundTasks
+) -> dict[str, str]:
     """Let a handler sign off an approved payout over the limit."""
     with engine().begin() as db:
         row = locked_claim(db, claim_id)
@@ -421,6 +423,7 @@ def sign_off_claim(claim_id: str, body: SignOffIn) -> dict[str, str]:
             raise HTTPException(409, f"{claim_id} is not awaiting sign-off")
         change_claim(db, claim_id, signed_off_by=body.handler_id, signed_off_at=now())
         add_step_row(db, claim_id, "action", f"Signed off by {body.handler_id}")
+    background.add_task(agent_service.resume, claim_id)
     return {"state": "in_progress"}
 
 
@@ -512,27 +515,18 @@ def get_run(run_id: int) -> dict[str, Any]:
         return run_record(db, run_id)
 
 
-def launch_queue(run_id: int) -> None:
-    """Run the agent on the queue."""
-    from agent.harness import run_queue  # noqa: PLC0415
-
-    run_queue(run_id)
-
-
-def launch_claim(claim_id: str) -> None:
-    """Run the agent on one claim."""
-    from agent.harness import work_claim  # noqa: PLC0415
-
-    work_claim(claim_id)
+@app.get("/api/agent", operation_id="get_agent_status")
+def get_agent_status() -> dict[str, bool]:
+    """Say whether the agent's service is up and working."""
+    return agent_service.status()
 
 
 @app.post("/api/runs/{run_id}/start", operation_id="start_run")
-def start_run(run_id: int, background: BackgroundTasks) -> dict[str, str]:
-    """Start the run agent on a created run in the background."""
+def start_run(run_id: int) -> dict[str, str]:
+    """Ask the agent to work the queue for a run."""
     with engine().connect() as db:
         run_record(db, run_id)
-    background.add_task(launch_queue, run_id)
-    return {"status": "started"}
+    return agent_service.start(f"/runs/{run_id}")
 
 
 @app.put("/api/runs/{run_id}/todos", operation_id="set_todos")
@@ -568,10 +562,9 @@ def finish_run(run_id: int, body: FinishIn) -> dict[str, Any]:
 
 
 @app.post("/api/claims/{claim_id}/run", operation_id="run_claim")
-def run_claim(claim_id: str, background: BackgroundTasks) -> dict[str, str]:
-    """Run the claim agent on one named claim in the background."""
+def run_claim(claim_id: str) -> dict[str, str]:
+    """Ask the agent to work one waiting claim."""
     with engine().connect() as db:
         if claim_state(claim_row(db, claim_id)) != "waiting":
             raise HTTPException(409, f"{claim_id} is not waiting")
-    background.add_task(launch_claim, claim_id)
-    return {"status": "started"}
+    return agent_service.start(f"/claims/{claim_id}/run")

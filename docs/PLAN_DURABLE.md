@@ -197,14 +197,14 @@ On the dashboard:
 
 The end-to-end tests start the real service on port 8003 with the stub model and the in-memory saver. It stands in for the one `npm run dev` starts, and talks to the end-to-end backend on 8100. There is no separate stand-in file.
 
-- [ ] Python test: with the service unreachable, the sign-off is saved, and the next run pays the claim
-- [ ] Python test: a resume that arrives while the claim is still being worked pays after the pause
-- [ ] Python test: `get_agent_status` reports the service up, working or down
-- [ ] Vitest: the sign-off calls only sign-off; the payment shows the handler and time; Run queue is enabled for a stopped run and says which run it finishes
-- [ ] End-to-end: after Sign off, the claim shows "In progress" and then the payment from the service on 8003
-- [ ] End-to-end: the capped run and the single-claim run still pass through the service on 8003
-- [ ] `npm run dev` starts all four on Windows
-- [ ] `npm run check` is green with `.env` moved away
+- [x] Python test: with the service unreachable, the sign-off is saved, and the next run pays the claim
+- [x] Python test: a resume that arrives while the claim is still being worked pays after the pause
+- [x] Python test: `get_agent_status` reports the service up, working or down
+- [x] Vitest: the sign-off calls only sign-off; the payment shows the handler and time; Run queue is enabled for a stopped run and says which run it finishes
+- [x] End-to-end: after Sign off, the claim shows "In progress" and then the payment from the service on 8003
+- [x] End-to-end: the capped run and the single-claim run still pass through the service on 8003
+- [x] `npm run dev` starts all three on Windows
+- [x] `npm run check` is green with `.env` moved away
 
 ## Phase 7: Live checks and documents
 

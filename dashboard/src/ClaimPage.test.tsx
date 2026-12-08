@@ -130,32 +130,36 @@ const awaiting = claim({
   },
 });
 
-it("signs off and pays a claim awaiting sign-off", async () => {
+it("signs off, shows it in progress and then the payment", async () => {
   let current = awaiting;
   const calls = mockApi({
     ...claimRoutes(awaiting),
     "GET /api/claims/CLM-1001": () => current,
-    "POST /api/claims/CLM-1001/sign-off": { state: "decided" },
-    "POST /api/claims/CLM-1001/payment": { paid: 1250 },
+    "POST /api/claims/CLM-1001/sign-off": { state: "in_progress" },
   });
   render(<ClaimPage id="CLM-1001" />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Sign off and pay" }),
-  );
+  const button = await screen.findByRole("button", { name: "Sign off" });
+  current = { ...awaiting, state: "in_progress", signed_off_by: "HND-01" };
+  fireEvent.click(button);
+  expect(await screen.findByText("In progress")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+
   current = {
-    ...awaiting,
+    ...current,
     state: "decided",
-    signed_off_by: "HND-01",
-    payment: { amount: 1250, signed_off_by: "HND-01", signed_off_at: null },
+    payment: {
+      amount: 1250,
+      signed_off_by: "HND-01",
+      signed_off_at: "2026-12-08T12:00:00+00:00",
+    },
   };
-  expect(await screen.findByText(/after sign-off by HND-01/)).toBeDefined();
+  await act(() => vi.advanceTimersByTimeAsync(2100));
+  const paid = await screen.findByText(/after sign-off by Dana Whitfield on/);
+  expect(paid.textContent).toMatch(/Dec 8, 2026/);
   expect(calls.find((c) => c.path.endsWith("/sign-off"))?.body).toEqual({
     handler_id: "HND-01",
   });
-  expect(calls.find((c) => c.path.endsWith("/payment"))?.body).toEqual({
-    amount: 1250,
-  });
-  expect(screen.queryByRole("button", { name: "Sign off and pay" })).toBeNull();
+  expect(calls.some((c) => c.path.endsWith("/payment"))).toBe(false);
 });
 
 it("shows the reason when a sign-off is refused and lets a handler be chosen", async () => {
@@ -166,7 +170,7 @@ it("shows the reason when a sign-off is refused and lets a handler be chosen", a
   render(<ClaimPage id="CLM-1001" />);
   const picker = await screen.findByLabelText(/Handler/);
   fireEvent.change(picker, { target: { value: "HND-01" } });
-  fireEvent.click(screen.getByRole("button", { name: "Sign off and pay" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   expect(await screen.findByText(/cannot sign off/)).toBeDefined();
 });
 

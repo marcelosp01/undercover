@@ -5,14 +5,15 @@ import {
   getPolicy,
   listHandlers,
   runClaim,
-  signOffAndPay,
+  signOff,
   type Claim,
   type Customer,
   type Handler,
+  type Payment,
   type Policy,
 } from "./api";
 import { StateChip } from "./Chip";
-import { claimType, formatMoney } from "./format";
+import { claimType, formatMoney, formatTime } from "./format";
 import { useLoad } from "./useLoad";
 
 interface Bundle {
@@ -32,6 +33,15 @@ const loadBundle = (id: string) => async (): Promise<Bundle> => {
   return { claim, policy, customer, handlers };
 };
 
+function signedOff(
+  { signed_off_by, signed_off_at }: Payment,
+  handlers: Handler[],
+) {
+  if (!signed_off_by || !signed_off_at) return "";
+  const handler = handlers.find((h) => h.handler_id === signed_off_by);
+  return ` after sign-off by ${handler?.name ?? signed_off_by} on ${formatTime(signed_off_at)}`;
+}
+
 function Decision({
   claim,
   handlers,
@@ -49,7 +59,7 @@ function Decision({
 
   const sign = () => {
     setError(null);
-    signOffAndPay(claim, handlerId).then(onSigned, (problem: unknown) => {
+    signOff(claim.claim_id, handlerId).then(onSigned, (problem: unknown) => {
       setError(String(problem));
     });
   };
@@ -72,9 +82,7 @@ function Decision({
       {claim.payment === null ? null : (
         <p>
           Paid <span className="mono">{formatMoney(claim.payment.amount)}</span>
-          {claim.payment.signed_off_by
-            ? ` after sign-off by ${claim.payment.signed_off_by}`
-            : ""}
+          {signedOff(claim.payment, handlers)}
         </p>
       )}
       {claim.state === "awaiting_sign_off" ? (
@@ -95,7 +103,7 @@ function Decision({
             </select>
           </label>
           <button type="button" onClick={sign}>
-            Sign off and pay
+            Sign off
           </button>
         </div>
       ) : null}

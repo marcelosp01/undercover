@@ -1,17 +1,26 @@
 import { useState } from "react";
-import { startRun, type Run } from "./api";
+import { startRun, type AgentStatus, type Run } from "./api";
 import { TodoChip } from "./Chip";
 
 interface Props {
   run: Run | null;
+  agent: AgentStatus;
   waiting: number;
+  unfinished: number;
   onStarted: () => void;
 }
 
-export function RunPanel({ run, waiting, onStarted }: Readonly<Props>) {
+export function RunPanel({
+  run,
+  agent,
+  waiting,
+  unfinished,
+  onStarted,
+}: Readonly<Props>) {
   const [cap, setCap] = useState(5);
   const [error, setError] = useState<string | null>(null);
-  const running = run?.status === "running";
+  const stopped = run?.status === "running" && !agent.working;
+  const nothingToDo = waiting === 0 && unfinished === 0 && !stopped;
 
   const start = () => {
     setError(null);
@@ -38,13 +47,22 @@ export function RunPanel({ run, waiting, onStarted }: Readonly<Props>) {
         </label>
         <button
           type="button"
-          disabled={running || waiting === 0 || cap < 1}
+          disabled={agent.working || nothingToDo || cap < 1}
           onClick={start}
         >
           Run queue
         </button>
-        {running ? <span className="muted">Working</span> : null}
+        {agent.working ? <span className="muted">Working</span> : null}
+        {agent.up ? null : (
+          <span className="muted">The agent is not running</span>
+        )}
       </div>
+      {stopped ? (
+        <p className="muted">
+          Run {run.id} was stopped. Run queue finishes it, with its cap of{" "}
+          {run.cap} claims.
+        </p>
+      ) : null}
       {error ? <p className="alert">{error}</p> : null}
       {run ? (
         <>

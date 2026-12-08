@@ -17,6 +17,10 @@ def main(argv: list[str] | None = None) -> None:
         "--max-claims", type=int, help="work at most this many claims (default: all)"
     )
     args = parser.parse_args(argv)
+    if call("GET", "/api/agent")["working"]:
+        parser.exit(
+            1, "The agent service is working. Try again when it has finished.\n"
+        )
     if args.claim_id:
         print(run_one(args.claim_id))
         return

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Queue } from "./Queue";
-import { mockApi, refusal, run, summary } from "./testing";
+import { idle, mockApi, refusal, run, summary } from "./testing";
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -27,7 +27,11 @@ const claims = [
 ];
 
 it("shows the claims with their states and counts", async () => {
-  mockApi({ "GET /api/claims": claims, "GET /api/runs/latest": run() });
+  mockApi({
+    "GET /api/agent": idle,
+    "GET /api/claims": claims,
+    "GET /api/runs/latest": run(),
+  });
   render(<Queue />);
   expect(await screen.findByText("CLM-1002")).toBeDefined();
   expect(screen.getAllByText("$1,250.00", { selector: "td" })).toHaveLength(2);
@@ -37,6 +41,7 @@ it("shows the claims with their states and counts", async () => {
 
 it("shows the to-do list and the summary of the latest run", async () => {
   mockApi({
+    "GET /api/agent": idle,
     "GET /api/claims": claims,
     "GET /api/runs/latest": run({
       todos: [
@@ -62,7 +67,9 @@ it("shows the to-do list and the summary of the latest run", async () => {
 
 it("starts a run with the cap and then follows the run until it ends", async () => {
   let latest = run({ status: "complete" });
+  let agent = idle;
   const calls = mockApi({
+    "GET /api/agent": () => agent,
     "GET /api/claims": claims,
     "GET /api/runs/latest": () => latest,
     "POST /api/runs": { id: 2 },
@@ -76,6 +83,7 @@ it("starts a run with the cap and then follows the run until it ends", async () 
     status: "running",
     todos: [{ text: "CLM-1001", status: "in_progress" }],
   });
+  agent = { up: true, working: true };
   fireEvent.click(screen.getByRole("button", { name: "Run queue" }));
   expect(
     await screen.findByText("In progress", { selector: ".todos *" }),
@@ -88,6 +96,7 @@ it("starts a run with the cap and then follows the run until it ends", async () 
 
   const polls = () => calls.filter((c) => c.path === "/api/runs/latest").length;
   const before = polls();
+  agent = idle;
   latest = run({
     id: 2,
     status: "complete",
@@ -105,6 +114,7 @@ it("starts a run with the cap and then follows the run until it ends", async () 
 
 it("shows why a run could not start", async () => {
   mockApi({
+    "GET /api/agent": idle,
     "GET /api/claims": claims,
     "GET /api/runs/latest": run(),
     "POST /api/runs": refusal("A run is already going"),
@@ -116,6 +126,7 @@ it("shows why a run could not start", async () => {
 
 it("says so when the agent has not planned yet, and with no run at all", async () => {
   mockApi({
+    "GET /api/agent": idle,
     "GET /api/claims": claims,
     "GET /api/runs/latest": run({ status: "running" }),
   });
@@ -123,6 +134,7 @@ it("says so when the agent has not planned yet, and with no run at all", async (
   expect(await screen.findByText(/has not planned/)).toBeDefined();
   cleanup();
   mockApi({
+    "GET /api/agent": idle,
     "GET /api/claims": claims,
     "GET /api/runs/latest": () => Response.json(null),
   });
@@ -135,4 +147,41 @@ it("shows an error when the queue cannot be loaded", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   render(<Queue />);
   expect(await screen.findByText(/offline/)).toBeDefined();
+});
+
+const button = () => screen.getByRole("button", { name: "Run queue" });
+
+it("lets a stopped run be finished, and says with which cap", async () => {
+  mockApi({
+    "GET /api/agent": idle,
+    "GET /api/claims": [summary("CLM-1001", "in_progress")],
+    "GET /api/runs/latest": run({ id: 7, cap: 3, status: "running" }),
+  });
+  render(<Queue />);
+  const note = await screen.findByText(/was stopped/);
+  expect(note.textContent).toBe(
+    "Run 7 was stopped. Run queue finishes it, with its cap of 3 claims.",
+  );
+  expect(button().hasAttribute("disabled")).toBe(false);
+});
+
+it("can run when only unfinished claims are left", async () => {
+  mockApi({
+    "GET /api/agent": idle,
+    "GET /api/claims": [summary("CLM-1001", "in_progress")],
+    "GET /api/runs/latest": run(),
+  });
+  render(<Queue />);
+  await screen.findByText("CLM-1001");
+  expect(button().hasAttribute("disabled")).toBe(false);
+});
+
+it("says when the agent is not running", async () => {
+  mockApi({
+    "GET /api/agent": { up: false, working: false },
+    "GET /api/claims": claims,
+    "GET /api/runs/latest": run(),
+  });
+  render(<Queue />);
+  expect(await screen.findByText("The agent is not running")).toBeDefined();
 });
